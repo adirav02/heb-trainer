@@ -1,0 +1,311 @@
+import vocabText from './content/vocabulary.txt?raw'
+import synText from './content/synonyms.txt?raw'
+import {
+  finalLetters,
+  gematria,
+  gemBreakdown,
+  gemWords,
+  letters,
+  modules,
+  normalize,
+  parseSynonyms,
+  parseVocabulary,
+} from './model'
+import type { Config, Format, Item, Level, Module, Progress, Question, Session } from './model'
+
+export const vocabulary = parseVocabulary(vocabText)
+export const synonyms = parseSynonyms(synText)
+const vocabByWord = new Map(vocabulary.map((entry) => [entry.word, entry]))
+const synByWord = new Map(synonyms.map((entry) => [entry.word, entry]))
+const letterItems: Item[] = Object.keys(letters).map((label) => ({
+  id: `letter:${label}`,
+  module: 'gem',
+  label,
+  level: finalLetters.includes(label) || letters[label] > 10 ? 2 : 1,
+  kind: 'letter',
+}))
+export const items: Item[] = [
+  ...letterItems,
+  ...gemWords.map((label): Item => ({
+    id: `word:${label}`,
+    module: 'gem',
+    label,
+    level: label.length > 3 ? 3 : 2,
+    kind: 'word',
+  })),
+  ...vocabulary.map(({ word, level }): Item => ({
+    id: `vocab:${word}`,
+    module: 'vocab',
+    label: word,
+    level,
+    kind: 'vocab',
+  })),
+  ...synonyms.map(({ word, level }): Item => ({
+    id: `syn:${word}`,
+    module: 'syn',
+    label: word,
+    level,
+    kind: 'syn',
+  })),
+]
+export const catalog = new Map(items.map((item) => [item.id, item]))
+
+export const defaults: Config = { mode: 'quick', modules, count: 12, level: 0, format: 'choice' }
+export function shuffle<T>(source: readonly T[]): T[] {
+  const result = [...source]
+  for (let index = result.length - 1; index > 0; index--) {
+    const other = Math.floor(Math.random() * (index + 1))
+    ;[result[index], result[other]] = [result[other], result[index]]
+  }
+  return result
+}
+
+export function weakItems(progress: Progress) {
+  return items
+    .filter((item) => {
+      const entry = progress.items[item.id]
+      return entry && (entry.marked || (entry.wrong > 0 && entry.streak < 3))
+    })
+    .sort((a, b) => {
+      const recordA = progress.items[a.id]
+      const recordB = progress.items[b.id]
+      return (
+        Number(recordB.marked) - Number(recordA.marked) ||
+        recordB.wrong - recordB.streak - (recordA.wrong - recordA.streak)
+      )
+    })
+}
+
+function weightedQueue(pool: Item[], progress: Progress, config: Config, now: number) {
+  const queues: Item[][] = []
+  for (const module of shuffle(config.modules)) {
+    const recent = progress.history.filter((attempt) => attempt.module === module).slice(-15)
+    const score = recent.length ? recent.filter((attempt) => attempt.correct).length / recent.length : 0
+    const target: Level =
+      recent.length >= 12 && score >= 0.86 ? 3 : recent.length >= 6 && score >= 0.67 ? 2 : 1
+    const queue = pool
+      .filter((item) => item.module === module)
+      .map((item) => {
+        const status = progress.items[item.id]
+        let weight = item.level === target || config.level ? 3 : 0.7
+        if (status?.marked) weight += 12
+        if (status && status.correct + status.wrong > 0) {
+          if (status.due <= now) weight += 12 + Math.min(8, status.wrong)
+          else if (!status.marked && config.mode !== 'mistakes') weight *= 0.035
+        }
+        return { item, rank: -Math.log(1 - Math.random()) / weight }
+      })
+      .sort((a, b) => a.rank - b.rank)
+      .map(({ item }) => item)
+    if (queue.length) queues.push(queue)
+  }
+  const result: Item[] = []
+  let index = 0
+  while (queues.some((queue) => queue.length > index)) {
+    for (const queue of queues) if (queue[index]) result.push(queue[index])
+    index++
+  }
+  return result
+}
+
+function options(correct: string, distractors: string[]) {
+  const filtered = shuffle(distractors).filter((value) => normalize(value) !== normalize(correct))
+  const unique = new Map(filtered.map((value) => [normalize(value), value]))
+  return shuffle([correct, ...[...unique.values()].slice(0, 3)])
+}
+
+function gemQuestion(item: Item, format: Format): Question {
+  const { label, id } = item
+  if (item.kind === 'letter') {
+    const value = letters[label]
+    const final = finalLetters.includes(label)
+    const variants = Object.keys(letters).filter((letter) => letters[letter] === value)
+    const reverse = format !== 'cards' && Math.random() < 0.45
+    const pool = letterItems
+      .filter((letter) => finalLetters.includes(letter.label) === final)
+      .map((letter) => letter.label)
+    const numbers = [...new Set(Object.values(letters))]
+    const nearby = numbers.slice(Math.max(0, numbers.indexOf(value) - 4), numbers.indexOf(value) + 5)
+    const correct = reverse ? label : String(value)
+    const note = variants.length > 1 ? ` לאותיות ${variants.join(' ו־')} אותו ערך בגימטרייה הרגילה.` : ''
+    return {
+      itemId: id,
+      format,
+      title: reverse ? String(value) : label,
+      prompt: reverse
+        ? final
+          ? 'איזו אות סופית מתאימה לערך הזה?'
+          : 'איזו אות רגילה מתאימה לערך הזה?'
+        : 'מה ערך האות?',
+      correct,
+      accepted: [correct],
+      options: options(correct, reverse ? pool : nearby.map(String)),
+      explanation: `ערכה של ${label} הוא ${value}.${note}`,
+    }
+  }
+  const total = gematria(label)
+  const index = Math.floor(Math.random() * label.length)
+  const letter = label[index]
+  const missing = format === 'cards' ? 0 : Math.floor(Math.random() * 3)
+  const masked = label.slice(0, index) + '□' + label.slice(index + 1)
+  const missingLetter = missing === 1
+  const correct = missingLetter ? letter : String(missing === 2 ? letters[letter] : total)
+  const accepted = missingLetter
+    ? Object.keys(letters).filter(
+        (candidate) =>
+          letters[candidate] === letters[letter] &&
+          finalLetters.includes(candidate) === finalLetters.includes(letter),
+      )
+    : [correct]
+  const distractors = missingLetter
+    ? Object.keys(letters).filter(
+        (candidate) => finalLetters.includes(candidate) === finalLetters.includes(letter),
+      )
+    : [1, -1, 2, -2, 5, -5, 10, -10, 20, 30]
+        .map((offset) => Number(correct) + offset)
+        .filter((value) => value > 0)
+        .map(String)
+  return {
+    itemId: id,
+    format,
+    title: missing === 1 ? masked : label,
+    prompt: missingLetter
+      ? `איזו ${finalLetters.includes(letter) ? 'אות סופית' : 'אות רגילה'} חסרה כדי לקבל ${total}?`
+      : missing === 2
+        ? `מה המספר החסר עבור האות ${letter}?`
+        : 'מה סכום ערכי האותיות במילה?',
+    context:
+      missing === 2
+        ? `${[...label].map((char, position) => (position === index ? '□' : letters[char])).join(' + ')} = ${total}`
+        : undefined,
+    correct,
+    accepted,
+    options: options(correct, distractors),
+    explanation: `${gemBreakdown(label)} = ${total}.`,
+  }
+}
+
+const contextText = (context: string) => context.replace(/[{}]/g, '')
+const definitionType = (definition: string) =>
+  definition.match(/^(ש|אדם|פעולת|יכולת|מקום|מצב|חומר|גרם|הביע|עבר|חוסר|דבר)/)?.[0]
+function vocabularyQuestion(item: Item, format: Format): Question {
+  const entry = vocabByWord.get(item.label)!
+  const pool = vocabulary.filter(
+    (candidate) => candidate.word !== entry.word && candidate.level === entry.level,
+  )
+  const reverse = format === 'recall'
+  const correct = reverse ? entry.word : entry.definition
+  const similar = pool.filter(
+    (candidate) => definitionType(candidate.definition) === definitionType(entry.definition),
+  )
+  return {
+    itemId: item.id,
+    format,
+    title: reverse ? entry.definition : entry.word,
+    prompt: reverse ? 'איזו מילה מתאימה להגדרה? הדוגמה יכולה לעזור.' : 'מה פירוש המילה?',
+    context: reverse
+      ? entry.example.includes(entry.word)
+        ? entry.example.replaceAll(entry.word, '____')
+        : undefined
+      : undefined,
+    correct,
+    accepted: [correct],
+    options: options(
+      correct,
+      (similar.length >= 8 ? similar : pool).map((candidate) => candidate.definition),
+    ),
+    explanation: `${entry.word} — ${entry.definition}. ${entry.example}`,
+  }
+}
+
+function synonymQuestion(item: Item, format: Format, group?: Item[]): Question {
+  const entry = synByWord.get(item.label)!
+  const related = new Set([entry.word, entry.match].map(normalize))
+  for (const candidate of synonyms) {
+    if (related.has(normalize(candidate.word)) || related.has(normalize(candidate.match))) {
+      related.add(normalize(candidate.word))
+      related.add(normalize(candidate.match))
+    }
+  }
+  const alternatives = synonyms.filter(
+    (candidate) => candidate.level === entry.level && !related.has(normalize(candidate.match)),
+  )
+  return {
+    itemId: item.id,
+    format,
+    title: entry.word,
+    prompt:
+      format === 'match'
+        ? 'התאימו למילה המודגשת את המשמעות הקרובה בהקשר.'
+        : 'איזו מילה או צירוף קרובים ביותר במשמעות?',
+    context: entry.context,
+    correct: entry.match,
+    accepted: [entry.match],
+    options: options(
+      entry.match,
+      group
+        ? group.map((other) => synByWord.get(other.label)!.match)
+        : alternatives.map((candidate) => candidate.match),
+    ),
+    matching: group?.map((other) => {
+      const row = synByWord.get(other.label)!
+      return { word: row.word, context: contextText(row.context) }
+    }),
+    explanation: entry.note ?? `בהקשר של המשפט, ״${entry.word}״ פירושו ״${entry.match}״.`,
+  }
+}
+
+export function makeQuestion(item: Item, format: Format, group?: Item[]): Question {
+  const supported = format === 'match' && item.module !== 'syn' ? 'choice' : format
+  if (item.module === 'gem') return gemQuestion(item, supported)
+  if (item.module === 'vocab') return vocabularyQuestion(item, supported)
+  return synonymQuestion(item, supported, group)
+}
+
+export function eligibleItems(config: Config, progress: Progress) {
+  const source = config.mode === 'mistakes' ? weakItems(progress) : items
+  return source.filter(
+    (item) => config.modules.includes(item.module) && (!config.level || item.level === config.level),
+  )
+}
+
+export function createSession(config: Config, progress: Progress, now = Date.now()): Session | null {
+  const queue = weightedQueue(eligibleItems(config, progress), progress, config, now).slice(
+    0,
+    config.count,
+  )
+  if (!queue.length) return null
+  const format = config.mode === 'cards' ? 'cards' : config.format
+  const questions = queue.map((item, index) => {
+    if (format !== 'match' || config.modules.length !== 1) return makeQuestion(item, format)
+    const start = index - (index % 4)
+    const group = queue.slice(start, start + 4)
+    return makeQuestion(
+      item,
+      group.length > 1 ? 'match' : 'choice',
+      group.length > 1 ? group : undefined,
+    )
+  })
+  const limit = config.mode === 'quick' ? 300_000 : config.mode === 'timed' ? 60_000 : null
+  return {
+    config,
+    questions,
+    index: 0,
+    result: null,
+    started: now,
+    questionStarted: now,
+    deadline: limit ? now + limit : null,
+    finished: false,
+    revealed: false,
+    answered: 0,
+    correct: 0,
+    elapsed: 0,
+    retried: [],
+  }
+}
+
+export const moduleDescriptions: Record<Module, string> = {
+  gem: 'אותיות, ערכים וחישובי מילים',
+  vocab: 'מילים, הגדרות ודוגמאות בהקשר',
+  syn: 'משמעויות קרובות והבדלים ביניהן',
+}
