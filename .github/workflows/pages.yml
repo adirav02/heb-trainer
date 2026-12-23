@@ -30,8 +30,9 @@ jobs:
       - run: npm test
       - name: Build site
         run: |
-          if [ -z "$VITE_FIREBASE_API_KEY" ]; then
-            echo "::error::Set the VITE_FIREBASE_API_KEY repository Actions secret before deploying."
+          export VITE_FIREBASE_API_KEY="${VITE_FIREBASE_API_KEY#VITE_FIREBASE_API_KEY=}"
+          if [[ ! "$VITE_FIREBASE_API_KEY" =~ ^AIza[A-Za-z0-9_-]{35}$ ]]; then
+            echo "::error::Set VITE_FIREBASE_API_KEY to the Firebase web API key."
             exit 1
           fi
           npm run build
