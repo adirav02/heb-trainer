@@ -23,9 +23,11 @@ const files = ${JSON.stringify(files)}.map(file => new URL(file, scope).href);
 const home = new URL('index.html', scope).href;
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(cacheName).then(cache =>
-    cache.addAll(files.map(url => new Request(url, { cache: 'reload' })))
-  ));
+  event.waitUntil((async () => {
+    const cache = await caches.open(cacheName);
+    await cache.addAll(files.map(url => new Request(url, { cache: 'reload' })));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', event => {
@@ -38,7 +40,18 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET' || !event.request.url.startsWith(scope)) return;
-  const key = event.request.mode === 'navigate' ? home : event.request.url;
+  if (event.request.mode === 'navigate') {
+    event.respondWith((async () => {
+      try {
+        return await fetch(event.request, { cache: 'reload' });
+      } catch {
+        const cache = await caches.open(cacheName);
+        return await cache.match(home) ?? Response.error();
+      }
+    })());
+    return;
+  }
+  const key = event.request.url;
   if (!files.includes(key)) return;
   event.respondWith((async () => {
     const cache = await caches.open(cacheName);
