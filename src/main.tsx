@@ -7,6 +7,7 @@ import {
   createSession,
   defaults,
   eligibleItems,
+  examWords,
   items,
   moduleDescriptions,
   synonyms,
@@ -14,6 +15,8 @@ import {
   weakItems,
 } from './learning'
 import {
+  alphabet,
+  alphabetPositions,
   currentStreak,
   deserialize,
   emptyProgress,
@@ -31,6 +34,7 @@ import {
   previousDay,
   recordAnswer,
   saveProgress,
+  standardLetter,
   validateAnswer,
 } from './model'
 import type { Config, Format, Level, Mode, Module, Progress, Session } from './model'
@@ -62,7 +66,7 @@ const formatNames: Record<Format, string> = {
   match: 'התאמת מילים',
 }
 const selectModes: { mode: Mode; sub: string; icon: string; color: string }[] = [
-  { mode: 'cards', sub: 'שליפה בקצב שלכם', icon: 'cards', color: 'purple' },
+  { mode: 'cards', sub: 'אוצר מילים וערכה למבחן העברית', icon: 'cards', color: 'purple' },
   { mode: 'timed', sub: 'דקה אחת, כמה שיותר תשובות', icon: 'timed', color: 'orange' },
   { mode: 'mistakes', sub: 'חיזוק נושאים שדורשים חזרה', icon: 'mistakes', color: 'rose' },
   { mode: 'mixed', sub: 'שאלות משלושה נושאים בתרגול אחד', icon: 'mixed', color: 'green' },
@@ -244,6 +248,72 @@ function Dashboard({
   )
 }
 
+function AlphabetReference({
+  progress,
+  start,
+}: {
+  progress: Progress
+  start: (config: Partial<Config>) => void
+}) {
+  const [selected, setSelected] = useState('א')
+  const base = standardLetter(selected)
+  function practice(format: Format) {
+    start({
+      mode: format === 'cards' ? 'cards' : 'topic',
+      modules: ['gem'],
+      count: alphabet.length,
+      format,
+      positionsOnly: true,
+    })
+  }
+  return (
+    <Section title="סדר הא״ב">
+      <div className="panel block alphabet-reference">
+        <div className="action-row">
+          <button className="primary" onClick={() => practice('choice')}>
+            תרגול מיקומי אותיות
+            <Icon name="arrow" size={18} />
+          </button>
+          <button className="secondary" onClick={() => practice('recall')}>
+            שליפת מיקומים מהזיכרון
+          </button>
+          <button className="secondary" onClick={() => practice('cards')}>
+            <Icon name="cards" size={18} />
+            כרטיסיות מיקומים
+          </button>
+        </div>
+        <p className="muted">המספר העליון הוא המיקום בא״ב. המספר התחתון הוא ערך הגימטרייה.</p>
+        <div className="letter-grid">
+          {Object.entries(letters).map(([letter, value]) => (
+            <button
+              key={letter}
+              aria-pressed={selected === letter}
+              aria-label={`${letter}, מיקום ${alphabetPositions[letter]}, ערך גימטרייה ${value}`}
+              onClick={() => setSelected(letter)}
+            >
+              <span className="letter-position">{alphabetPositions[letter]}</span>
+              <strong>{letter}</strong>
+              <span>{value}</span>
+            </button>
+          ))}
+        </div>
+        <div className="reference-detail" aria-live="polite">
+          <strong>
+            {selected}
+            {base !== selected && ` (סופית של ${base})`}
+          </strong>
+          <span>
+            מיקום {alphabetPositions[selected]} · {mastery(progress.items[`position:${base}`])}
+          </span>
+          <span>
+            ערך {letters[selected]} · {mastery(progress.items[`letter:${selected}`])}
+          </span>
+        </div>
+      </div>
+    </Section>
+  )
+}
+
 function Topic({
   module,
   progress,
@@ -255,21 +325,20 @@ function Topic({
   start: (config: Partial<Config>) => void
   toggle: (id: string) => void
 }) {
-  const [reference, setReference] = useState(false)
-  const [selected, setSelected] = useState('א')
   const [level, setLevel] = useState<0 | Level>(0)
   const [query, setQuery] = useState('')
   const formats: Format[] =
     module === 'syn' ? ['choice', 'match', 'cards'] : ['choice', 'recall', 'cards']
   const amount = {
-    gem: '22 אותיות ו־5 אותיות סופיות',
+    gem: 'תרגול ערכי גימטרייה',
     vocab: `${vocabulary.length} מילים ב־3 רמות`,
     syn: `${synonyms.length} קבוצות ב־3 רמות`,
   }[module]
   return (
     <>
       <Intro title={moduleNames[module]} detail={moduleDescriptions[module]} />
-      <div className="panel block topic-panel">
+      {module === 'gem' && <AlphabetReference progress={progress} start={start} />}
+      <div className={`panel block topic-panel ${module === 'gem' ? 'section' : ''}`}>
         <Badge name={module} color={moduleStyle[module]} />
         <h2>{amount}</h2>
         <label className="field compact">
@@ -313,94 +382,76 @@ function Topic({
               />
             </button>
           ))}
+          {module === 'vocab' && (
+            <button
+              className="secondary"
+              onClick={() =>
+                start({
+                  mode: 'cards',
+                  modules: ['vocab'],
+                  format: 'cards',
+                  level,
+                  count: 12,
+                  examOnly: true,
+                })
+              }
+            >
+              <Icon name="cards" size={18} /> כרטיסיות למבחן העברית
+            </button>
+          )}
         </div>
       </div>
-      <Section
-        title={
-          module === 'gem'
-            ? 'טבלת ערכי האותיות'
-            : module === 'vocab'
-              ? 'מאגר מילים'
-              : 'מאגר מילים נרדפות'
-        }
-      >
-        {module === 'gem' ? (
-          <div className="panel block">
-            <p className="muted">בחרו אות להצגת הערך ומצב הלמידה.</p>
-            <div className="letter-grid">
-              {Object.entries(letters).map(([letter, value]) => (
-                <button
-                  aria-pressed={selected === letter}
-                  key={letter}
-                  onClick={() => setSelected(letter)}
-                >
-                  <strong>{letter}</strong>
-                  <span>{value}</span>
-                </button>
-              ))}
-            </div>
-            <div className="reference-detail">
-              <strong>
-                {selected} = {letters[selected]}
-              </strong>
-              <span>
-                {finalLetters.includes(selected) ? 'צורה סופית · ' : ''}
-                {mastery(progress.items[`letter:${selected}`])}
-              </span>
-            </div>
-          </div>
-        ) : (
-          <>
-            <label className="field compact">
-              חיפוש מילה
-              <input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="הקלידו כאן"
-              />
-            </label>
-            <div className="catalog">
-              {(module === 'vocab' ? vocabulary : synonyms)
-                .filter(
-                  (entry) =>
-                    (!level || entry.level === level) &&
-                    (!query.trim() || entry.word.includes(query.trim())),
-                )
-                .map((entry) => {
-                  const id = `${module}:${entry.word}`
-                  return (
-                    <details className="panel entry" key={id}>
-                      <summary>
-                        <strong>{entry.word}</strong>
-                        <span>
-                          {levelNames[entry.level]} · {mastery(progress.items[id])}
-                        </span>
-                      </summary>
-                      <p>{'definition' in entry ? entry.definition : entry.match}</p>
-                      <p className="muted">
-                        {'example' in entry ? entry.example : entry.context.replace(/[{}]/g, '')}
-                      </p>
-                      {'note' in entry && entry.note && <p>{entry.note}</p>}
-                      <button
-                        className="secondary"
-                        aria-pressed={!!progress.items[id]?.marked}
-                        onClick={() => toggle(id)}
-                      >
-                        <Icon name="bookmark" size={17} />
-                        {progress.items[id]?.marked ? 'הסרה מהחזרה' : 'סימון לחזרה'}
-                      </button>
-                    </details>
-                  )
-                })}
-              {!(module === 'vocab' ? vocabulary : synonyms).some(
+      {module !== 'gem' && (
+        <Section title={module === 'vocab' ? 'מאגר מילים' : 'מאגר מילים נרדפות'}>
+          <label className="field compact">
+            חיפוש מילה
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="הקלידו כאן"
+            />
+          </label>
+          <div className="catalog">
+            {(module === 'vocab' ? vocabulary : synonyms)
+              .filter(
                 (entry) =>
                   (!level || entry.level === level) &&
                   (!query.trim() || entry.word.includes(query.trim())),
-              ) && <p className="muted">לא נמצאו מילים לחיפוש הזה.</p>}
-            </div>
-          </>
-        )}
-      </Section>
+              )
+              .map((entry) => {
+                const id = `${module}:${entry.word}`
+                return (
+                  <details className="panel entry" key={id}>
+                    <summary>
+                      <strong>{entry.word}</strong>
+                      <span>
+                        {levelNames[entry.level]} · {mastery(progress.items[id])}
+                      </span>
+                    </summary>
+                    <p>{'definition' in entry ? entry.definition : entry.match}</p>
+                    <p className="muted">
+                      {'example' in entry ? entry.example : entry.context.replace(/[{}]/g, '')}
+                    </p>
+                    {'note' in entry && entry.note && <p>{entry.note}</p>}
+                    <button
+                      className="secondary"
+                      aria-pressed={!!progress.items[id]?.marked}
+                      onClick={() => toggle(id)}
+                    >
+                      <Icon name="bookmark" size={17} />
+                      {progress.items[id]?.marked ? 'הסרה מהחזרה' : 'סימון לחזרה'}
+                    </button>
+                  </details>
+                )
+              })}
+            {!(module === 'vocab' ? vocabulary : synonyms).some(
+              (entry) =>
+                (!level || entry.level === level) &&
+                (!query.trim() || entry.word.includes(query.trim())),
+            ) && <p className="muted">לא נמצאו מילים לחיפוש הזה.</p>}
+          </div>
+        </Section>
+      )}
     </>
   )
 }
@@ -412,10 +463,13 @@ function Configurator({
   cardMode: boolean
   start: (config: Partial<Config>) => void
 }) {
-  const [selected, setSelected] = useState<Module[]>(modules)
+  const [selected, setSelected] = useState<Module[]>(cardMode ? ['vocab'] : modules)
   const [level, setLevel] = useState<0 | Level>(0)
   const [count, setCount] = useState(12)
   const [format, setFormat] = useState<Format>(cardMode ? 'cards' : 'choice')
+  const [examOnly, setExamOnly] = useState(false)
+  const [reverseCards, setReverseCards] = useState(false)
+  const practiceModules: Module[] = examOnly ? ['vocab'] : selected
   const matchAllowed = selected.length === 1 && selected[0] === 'syn'
   return (
     <>
@@ -433,36 +487,75 @@ function Configurator({
           event.preventDefault()
           start({
             mode: cardMode ? 'cards' : 'custom',
-            modules: selected,
+            modules: practiceModules,
             level,
             count,
             format: matchAllowed || format !== 'match' ? format : 'choice',
+            examOnly,
+            reverseCards,
           })
         }}
       >
-        <fieldset>
-          <legend>נושאים</legend>
-          <div className="topic-options">
-            {modules.map((module) => (
-              <label className="topic-option" key={module}>
-                <input
-                  type="checkbox"
-                  checked={selected.includes(module)}
-                  onChange={(event) =>
-                    setSelected(
-                      event.target.checked
-                        ? [...selected, module]
-                        : selected.filter((current) => current !== module),
-                    )
-                  }
-                />
-                <Badge name={module} color={moduleStyle[module]} />
-                <strong>{moduleNames[module]}</strong>
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        {cardMode && (
+          <fieldset>
+            <legend>ערכת כרטיסיות</legend>
+            <div className="action-row">
+              <button
+                type="button"
+                className="secondary"
+                aria-pressed={!examOnly}
+                onClick={() => setExamOnly(false)}
+              >
+                כל מאגר הלימוד
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                aria-pressed={examOnly}
+                onClick={() => setExamOnly(true)}
+              >
+                מבחן העברית · {examWords.size} מילים וביטויים
+              </button>
+            </div>
+          </fieldset>
+        )}
+        {!examOnly && (
+          <fieldset>
+            <legend>נושאים</legend>
+            <div className="topic-options">
+              {modules.map((module) => (
+                <label className="topic-option" key={module}>
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(module)}
+                    onChange={(event) =>
+                      setSelected(
+                        event.target.checked
+                          ? [...selected, module]
+                          : selected.filter((current) => current !== module),
+                      )
+                    }
+                  />
+                  <Badge name={module} color={moduleStyle[module]} />
+                  <strong>{moduleNames[module]}</strong>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
         <div className="form-grid">
+          {cardMode && practiceModules.includes('vocab') && (
+            <label className="field">
+              כיוון התרגול
+              <select
+                value={reverseCards ? 'definition' : 'word'}
+                onChange={(event) => setReverseCards(event.target.value === 'definition')}
+              >
+                <option value="word">מילה ← פירוש</option>
+                <option value="definition">פירוש ← מילה</option>
+              </select>
+            </label>
+          )}
           <label className="field">
             רמת קושי
             <select
@@ -508,7 +601,10 @@ function Configurator({
         </div>
         <button
           className="primary"
-          disabled={!eligibleItems({ ...defaults, modules: selected, level }, emptyProgress()).length}
+          disabled={
+            !eligibleItems({ ...defaults, modules: practiceModules, level, examOnly }, emptyProgress())
+              .length
+          }
         >
           {cardMode ? 'הצגת כרטיסיות' : 'התחלת תרגול'}
           <Icon name="arrow" size={18} />
@@ -565,7 +661,7 @@ function ItemList({ entries, progress }: { entries: typeof items; progress: Prog
         <li key={item.id}>
           <span>
             <strong>{item.label}</strong>
-            <small>{moduleNames[item.module]}</small>
+            <small>{item.kind === 'position' ? 'סדר הא״ב' : moduleNames[item.module]}</small>
           </span>
           <span className="pill">
             {progress.items[item.id]?.marked ? 'סומן לחזרה' : mastery(progress.items[item.id])}
@@ -804,6 +900,118 @@ function Settings({
   )
 }
 
+function Flashcard({
+  session,
+  marked,
+  flip,
+  grade,
+  advance,
+  toggle,
+}: {
+  session: Session
+  marked: boolean
+  flip: () => void
+  grade: (correct: boolean) => void
+  advance: () => void
+  toggle: () => void
+}) {
+  const question = session.questions[session.index]
+  const face = useRef<HTMLButtonElement>(null)
+  const previousCard = session.index > 0
+  useEffect(() => {
+    if (previousCard) face.current?.focus({ preventScroll: true })
+  }, [previousCard])
+
+  return (
+    <div className="flash-deck">
+      <div className="flash-tools">
+        <div className="session-progress">
+          <span>
+            כרטיסייה {session.index + 1} מתוך {session.questions.length}
+          </span>
+          <progress
+            value={session.answered}
+            max={session.questions.length}
+            aria-label="התקדמות בכרטיסיות"
+          />
+        </div>
+        <button
+          className="icon-button"
+          aria-label={marked ? 'הסרה מהחזרה' : 'סימון לחזרה'}
+          aria-pressed={marked}
+          onClick={toggle}
+        >
+          <Icon name="bookmark" />
+        </button>
+      </div>
+      <div className="flash-stack">
+        <button
+          type="button"
+          className={`flash-face ${session.revealed ? 'is-revealed' : ''}`}
+          ref={face}
+          onClick={flip}
+          disabled={!!session.result}
+        >
+          <span className="flash-turn">
+            <span className="flash-side flash-front" aria-hidden={session.revealed}>
+              <span className="flash-content">
+                <span className="flash-prompt">{question.prompt}</span>
+                <strong className="flash-word">{question.title}</strong>
+                {question.context && (
+                  <span className="flash-example">{question.context.replace(/[{}]/g, '')}</span>
+                )}
+              </span>
+              <span className="flash-flip">
+                <Icon name="mistakes" size={17} /> הפיכת הכרטיס
+              </span>
+            </span>
+            <span className="flash-side flash-back" aria-hidden={!session.revealed}>
+              <span className="flash-content">
+                <span className="flash-prompt">{question.title}</span>
+                <strong className="flash-word">{question.correct}</strong>
+                <span className="flash-example">{question.explanation}</span>
+                {question.cardCue && (
+                  <span className="card-cue">
+                    <span aria-hidden="true">{question.cardCue.symbol}</span>
+                    <span>{question.cardCue.text}</span>
+                  </span>
+                )}
+              </span>
+              {!session.result && (
+                <span className="flash-flip">
+                  <Icon name="mistakes" size={17} /> חזרה לצד הראשון
+                </span>
+              )}
+            </span>
+          </span>
+        </button>
+      </div>
+      {session.result ? (
+        <div className="flash-actions">
+          <button className="primary" onClick={advance}>
+            {session.index + 1 === session.questions.length ? 'סיכום התרגול' : 'לכרטיסייה הבאה'}
+            <Icon name="arrow" size={18} />
+          </button>
+        </div>
+      ) : (
+        session.revealed && (
+          <div className="flash-actions">
+            <button className="flash-grade again" onClick={() => grade(false)}>
+              <Icon name="mistakes" size={20} /> עוד חזרה <kbd aria-hidden="true">1</kbd>
+            </button>
+            <button className="flash-grade remembered" onClick={() => grade(true)}>
+              <Icon name="check" size={20} /> זכרתי <kbd aria-hidden="true">2</kbd>
+            </button>
+          </div>
+        )
+      )}
+      <p className="key-hint">
+        <kbd>Space</kbd> להפיכה · <kbd>1</kbd> עוד חזרה · <kbd>2</kbd> זכרתי
+      </p>
+    </div>
+  )
+}
+
 function Practice({
   session,
   progress,
@@ -850,7 +1058,7 @@ function Practice({
       if ((event.key === 'Enter' || event.key === ' ') && session.result) {
         event.preventDefault()
         advance()
-      } else if ((event.key === 'Enter' || event.key === ' ') && card && !session.revealed) {
+      } else if ((event.key === 'Enter' || event.key === ' ') && card) {
         event.preventDefault()
         reveal()
       } else if (/^[1-4]$/.test(event.key) && !session.result) {
@@ -878,7 +1086,13 @@ function Practice({
           <Icon name="back" size={18} />
           {session.finished ? 'לדף הבית' : 'הפסקה'}
         </button>
-        <span>{modeNames[session.config.mode]}</span>
+        <span>
+          {session.config.positionsOnly
+            ? 'סדר הא״ב'
+            : session.config.examOnly
+              ? 'מבחן העברית'
+              : modeNames[session.config.mode]}
+        </span>
         {session.deadline && !session.finished && (
           <strong className={remaining < 10_000 ? 'timer urgent' : 'timer'}>
             <Icon name="timed" size={17} />
@@ -894,7 +1108,7 @@ function Practice({
             <strong>
               {session.correct} / {session.answered}
             </strong>
-            <span>תשובות נכונות</span>
+            <span>{card ? 'כרטיסיות שזכרתם' : 'תשובות נכונות'}</span>
           </div>
           <p>
             {session.answered
@@ -906,6 +1120,15 @@ function Practice({
             <Icon name="arrow" size={18} />
           </button>
         </div>
+      ) : card ? (
+        <Flashcard
+          session={session}
+          marked={!!marked}
+          flip={reveal}
+          grade={(correct) => answer('', correct)}
+          advance={advance}
+          toggle={() => toggle(question.itemId)}
+        />
       ) : (
         <>
           <div className="session-progress">
@@ -920,7 +1143,11 @@ function Practice({
           </div>
           <div className="panel block question">
             <div className="question-tools">
-              <span className="pill">{moduleNames[catalog.get(question.itemId)!.module]}</span>
+              <span className="pill">
+                {question.itemId.startsWith('position:')
+                  ? 'סדר הא״ב'
+                  : moduleNames[catalog.get(question.itemId)!.module]}
+              </span>
               <button
                 className="icon-button"
                 aria-label={marked ? 'הסרה מהחזרה' : 'סימון לחזרה'}
@@ -952,39 +1179,13 @@ function Practice({
                 ))}
               </div>
             )}
-            {card ? (
-              <>
-                {!session.revealed && (
-                  <button className="reveal" onClick={reveal}>
-                    <Icon name="cards" />
-                    הפיכת הכרטיס
-                  </button>
-                )}
-                {session.revealed && !session.result && (
-                  <div className="card-answer">
-                    <strong>{question.correct}</strong>
-                    <p>{question.explanation}</p>
-                  </div>
-                )}
-                {session.revealed && !session.result && (
-                  <div className="action-row self-grade">
-                    <button className="secondary" onClick={() => answer('', false)}>
-                      <Icon name="cross" size={18} />
-                      עדיין לא זכרתי <kbd>1</kbd>
-                    </button>
-                    <button className="primary" onClick={() => answer('', true)}>
-                      <Icon name="check" size={18} />
-                      זכרתי <kbd>2</kbd>
-                    </button>
-                  </div>
-                )}
-              </>
-            ) : isRecall ? (
+            {isRecall ? (
               <form className="recall" onSubmit={submit}>
                 <label className="field">
                   התשובה שלכם
                   <input
                     autoComplete="off"
+                    inputMode={/^\d+$/.test(question.correct) ? 'numeric' : 'text'}
                     value={input}
                     readOnly={!!session.result}
                     onChange={(event) => setInput(event.target.value)}
@@ -1042,14 +1243,18 @@ function Practice({
             )}
           </div>
           <p className="key-hint">
-            <Icon name="keyboard" size={17} />{' '}
-            {card ? 'רווח להפיכת כרטיסייה' : isRecall ? 'Enter לבדיקת התשובה' : '1–4 לבחירת תשובה'} · Esc
-            להפסקה
+            <Icon name="keyboard" size={17} /> {isRecall ? 'Enter לבדיקת התשובה' : '1–4 לבחירת תשובה'} ·
+            Esc להפסקה
           </p>
         </>
       )}
     </div>
   )
+}
+
+function nextQuestion(session: Session, now: number): Session {
+  if (session.index + 1 >= session.questions.length) return { ...session, finished: true }
+  return { ...session, index: session.index + 1, result: null, revealed: false, questionStarted: now }
 }
 
 function App() {
@@ -1190,6 +1395,8 @@ function App() {
       return
     }
     const question = active.questions[active.index]
+    const isFlashcard = question.format === 'cards'
+    if (isFlashcard && (!active.revealed || selfGrade === undefined)) return
     const correct = selfGrade ?? validateAnswer(value, question.accepted)
     const ms = Math.max(0, now - active.questionStarted)
     const retry =
@@ -1211,23 +1418,13 @@ function App() {
         ms,
         correct,
       }),
-      session: updated,
+      session: isFlashcard ? nextQuestion(updated, now) : updated,
     })
   }
   function advance() {
     const active = state.current.session
     if (!active?.result || active.finished) return
-    if (active.index + 1 >= active.questions.length) {
-      writeSession({ ...active, finished: true })
-      return
-    }
-    writeSession({
-      ...active,
-      index: active.index + 1,
-      result: null,
-      revealed: false,
-      questionStarted: Date.now(),
-    })
+    writeSession(nextQuestion(active, Date.now()))
   }
   return (
     <div className="shell">
@@ -1317,7 +1514,8 @@ function App() {
               advance={advance}
               reveal={() => {
                 const active = state.current.session
-                if (active && !active.finished) writeSession({ ...active, revealed: true })
+                if (active && !active.finished && !active.result)
+                  writeSession({ ...active, revealed: !active.revealed })
               }}
               leave={() => go('home')}
               toggle={toggle}

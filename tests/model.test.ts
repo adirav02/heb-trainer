@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
+  alphabet,
+  alphabetPositions,
   currentStreak,
   deserialize,
   emptyProgress,
@@ -41,6 +43,20 @@ test('word calculations ignore niqqud and punctuation', () => {
   assert.equal(gematria('אב גד'), 10)
   assert.equal(gematria(''), 0)
   assert(gemWords.every((word) => [...word].every((letter) => letter in letters)))
+})
+
+test('alphabet positions follow the 22-letter sequence and final forms share positions', () => {
+  assert.equal(alphabet.join(''), 'אבגדהוזחטיכלמנסעפצקרשת')
+  assert.deepEqual(
+    alphabet.map((letter) => alphabetPositions[letter]),
+    Array.from({ length: 22 }, (_, i) => i + 1),
+  )
+  assert.deepEqual(
+    [...finalLetters].map((letter) => alphabetPositions[letter]),
+    [11, 13, 14, 17, 18],
+  )
+  assert.equal(alphabetPositions.ת, 22)
+  assert.equal(letters.ת, 400)
 })
 
 test('answers normalize Hebrew punctuation, niqqud, whitespace and integer strings', () => {
@@ -149,4 +165,19 @@ test('datasets meet size requirements and contain unique complete entries at eve
         entry.word && entry.match && /\{[^{}]+\}/.test(entry.context) && entry.word !== entry.match,
     ),
   )
+})
+
+test('Hebrew exam entries add original cards without duplicating the vocabulary catalog', () => {
+  const base = parseVocabulary(
+    readFileSync(new URL('../src/content/vocabulary.txt', import.meta.url), 'utf8'),
+  )
+  const exam = parseVocabulary(
+    readFileSync(new URL('../src/content/hebrew-exam.txt', import.meta.url), 'utf8'),
+  )
+  const all = [...base, ...exam]
+  assert(exam.length >= 90)
+  assert.equal(new Set(all.map((entry) => entry.word)).size, all.length)
+  assert(exam.every((entry) => entry.word && entry.definition && entry.example))
+  assert.deepEqual(new Set(exam.map((entry) => entry.level)), new Set([1, 2, 3]))
+  for (const word of ['טָבַע', 'תבע', 'התרעה', 'התראה']) assert(exam.some((entry) => entry.word === word))
 })

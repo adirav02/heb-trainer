@@ -1038,35 +1038,6 @@ progress::-moz-progress-bar {
   border-color: var(--accent);
   font-weight: 700;
 }
-.reveal {
-  min-height: 92px;
-  width: 100%;
-  margin-top: 17px;
-  border: 1px dashed var(--accent);
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  font-weight: 700;
-}
-.card-answer {
-  margin: 14px 0;
-  padding: 12px;
-  background: var(--accent-soft);
-  border-radius: 10px;
-}
-.card-answer strong {
-  font-size: 1.25rem;
-}
-.card-answer p {
-  margin-top: 5px;
-}
-.self-grade {
-  justify-content: center;
-}
 .key-hint {
   display: none;
 }
@@ -1292,4 +1263,212 @@ progress::-moz-progress-bar {
   .module-card-top > svg {
     display: none;
   }
+}
+
+/* Flashcards */
+.flash-deck {
+  max-width: 540px;
+  margin-inline: auto;
+  padding-inline: 6px;
+}
+.flash-tools {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.flash-tools .session-progress {
+  flex: 1;
+  margin: 0;
+  font-size: 0.82rem;
+}
+.flash-tools progress {
+  height: 4px;
+}
+.flash-stack {
+  position: relative;
+  isolation: isolate;
+  perspective: 1000px;
+  margin-bottom: 22px;
+}
+.flash-stack::before,
+.flash-stack::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  z-index: -1;
+  inset: 12px 5px -7px;
+  border: 1px solid var(--border);
+  border-radius: 23px;
+  background: var(--surface);
+  transform: rotate(-2.1deg);
+}
+.flash-stack::after {
+  inset: 12px 10px -11px;
+  background: var(--accent-soft);
+  transform: rotate(1.6deg);
+}
+.flash-face {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 23px;
+  background: transparent;
+  color: var(--text);
+  text-align: center;
+  perspective: 1000px;
+}
+.flash-turn {
+  display: grid;
+  transform: rotateY(0deg);
+  transform-style: preserve-3d;
+  transition: transform 440ms cubic-bezier(0.32, 0.72, 0.31, 1);
+}
+.flash-face.is-revealed .flash-turn {
+  transform: rotateY(180deg);
+}
+.flash-side {
+  grid-area: 1 / 1;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  align-items: center;
+  justify-items: center;
+  gap: 20px;
+  min-width: 0;
+  min-height: clamp(274px, 43svh, 382px);
+  padding: 23px clamp(15px, 5vw, 37px) 16px;
+  background: linear-gradient(150deg, var(--surface) 60%, var(--background));
+  border: 1px solid var(--border);
+  border-radius: 23px;
+  box-shadow:
+    0 10px 30px #2a1b6617,
+    0 2px 5px #2a1b660c;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+.flash-front {
+  transform: rotateY(0deg);
+}
+.flash-back {
+  transform: rotateY(180deg);
+  background: linear-gradient(150deg, var(--surface) 44%, var(--accent-soft));
+  border-color: color-mix(in srgb, var(--accent) 24%, var(--border));
+}
+.flash-face:hover:not(:disabled) .flash-flip {
+  background: var(--accent-soft);
+}
+@media (prefers-reduced-motion: reduce) {
+  .flash-turn {
+    transition: none;
+  }
+}
+.flash-content {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  width: 100%;
+}
+.flash-prompt {
+  color: var(--muted);
+  font-size: 0.91rem;
+}
+.flash-word {
+  font-size: clamp(1.75rem, 7vw, 3.45rem);
+  line-height: 1.13;
+  letter-spacing: -0.036em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.flash-back .flash-word {
+  color: var(--accent);
+  font-size: clamp(1.4rem, 5.4vw, 2.38rem);
+}
+.flash-example {
+  max-width: 38ch;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.flash-flip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  color: var(--accent);
+  border-radius: 30px;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+.card-cue {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  text-align: start;
+  max-width: 43ch;
+  padding: 8px 12px;
+  border-radius: 11px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.86rem;
+}
+.card-cue > span:first-child {
+  font-size: 1.4rem;
+}
+.flash-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.flash-actions > .primary:only-child {
+  grid-column: 1 / -1;
+  justify-self: center;
+}
+.flash-grade {
+  min-height: 54px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 7px;
+  font-weight: 700;
+}
+.flash-grade.again {
+  background: var(--surface);
+  color: var(--accent);
+}
+.flash-grade.remembered {
+  color: var(--green);
+  background: var(--green-soft);
+  border-color: color-mix(in srgb, var(--green) 20%, var(--border));
+}
+.flash-grade:hover {
+  border-color: currentColor;
+}
+.flash-grade kbd {
+  display: none;
+}
+@media (min-width: 760px) {
+  .flash-deck {
+    margin-top: 7px;
+  }
+  .flash-grade kbd {
+    display: inline;
+  }
+}
+
+.alphabet-reference > .action-row {
+  margin-bottom: 14px;
+}
+.alphabet-reference > p {
+  margin-bottom: 10px;
+}
+.letter-grid .letter-position {
+  color: var(--accent);
+  font-weight: 700;
+}
+.alphabet-reference .reference-detail {
+  flex-wrap: wrap;
 }

@@ -1,6 +1,9 @@
 import vocabText from './content/vocabulary.txt?raw'
+import examText from './content/hebrew-exam.txt?raw'
 import synText from './content/synonyms.txt?raw'
 import {
+  alphabet,
+  alphabetPositions,
   finalLetters,
   gematria,
   gemBreakdown,
@@ -13,7 +16,21 @@ import {
 } from './model'
 import type { Config, Format, Item, Level, Module, Progress, Question, Session } from './model'
 
-export const vocabulary = parseVocabulary(vocabText)
+const examVocabulary = parseVocabulary(examText)
+export const examWords = new Set([
+  ...examVocabulary.map(({ word }) => word),
+  'אשתקד',
+  'בדיעבד',
+  'כמיהה',
+  'גשמי',
+  'אבחנה',
+  'הניא',
+  'דופי',
+  'בהיסח הדעת',
+  'דממה',
+  'ישיש',
+])
+export const vocabulary = [...parseVocabulary(vocabText), ...examVocabulary]
 export const synonyms = parseSynonyms(synText)
 const vocabByWord = new Map(vocabulary.map((entry) => [entry.word, entry]))
 const synByWord = new Map(synonyms.map((entry) => [entry.word, entry]))
@@ -26,6 +43,13 @@ const letterItems: Item[] = Object.keys(letters).map((label) => ({
 }))
 export const items: Item[] = [
   ...letterItems,
+  ...alphabet.map((label): Item => ({
+    id: `position:${label}`,
+    module: 'gem',
+    label,
+    level: 1,
+    kind: 'position',
+  })),
   ...gemWords.map((label): Item => ({
     id: `word:${label}`,
     module: 'gem',
@@ -114,6 +138,31 @@ function options(correct: string, distractors: string[]) {
   return shuffle([correct, ...[...unique.values()].slice(0, 3)])
 }
 
+function positionQuestion(item: Item, format: Format): Question {
+  const { label, id } = item
+  const position = alphabetPositions[label]
+  const reverse = format !== 'cards' && Math.random() < 0.5
+  const correct = reverse ? label : String(position)
+  const nearby = alphabet.slice(Math.max(0, position - 5), position + 4)
+  const sequence = alphabet
+    .slice(Math.max(0, position - 2), position + 1)
+    .map((letter) => `${letter} (${alphabetPositions[letter]})`)
+    .join(' · ')
+  return {
+    itemId: id,
+    format,
+    title: reverse ? String(position) : label,
+    prompt: reverse ? 'איזו אות נמצאת במיקום הזה בא״ב?' : 'מה מיקום האות בסדר הא״ב?',
+    correct,
+    accepted: [correct],
+    options:
+      format === 'choice'
+        ? options(correct, reverse ? nearby : nearby.map((letter) => String(alphabetPositions[letter])))
+        : [],
+    explanation: `המיקום של ${label} בא״ב הוא ${position}. ${sequence}`,
+  }
+}
+
 function gemQuestion(item: Item, format: Format): Question {
   const { label, id } = item
   if (item.kind === 'letter') {
@@ -188,12 +237,22 @@ function gemQuestion(item: Item, format: Format): Question {
 const contextText = (context: string) => context.replace(/[{}]/g, '')
 const definitionType = (definition: string) =>
   definition.match(/^(ש|אדם|פעולת|יכולת|מקום|מצב|חומר|גרם|הביע|עבר|חוסר|דבר)/)?.[0]
-function vocabularyQuestion(item: Item, format: Format): Question {
+const visualCues: Record<string, NonNullable<Question['cardCue']>> = {
+  טָבַע: { symbol: '🌊', text: 'טָבַע בטי״ת: שקע במים. תָּבַע בתי״ו: דרש או הגיש תביעה.' },
+  תבע: { symbol: '⚖️', text: 'תָּבַע בתי״ו: דרש או הגיש תביעה. טָבַע בטי״ת: שקע במים.' },
+  התרעה: {
+    symbol: '🚨',
+    text: 'זכרו התרעה באמצעות אזעקה שמזהירה מפני סכנה. גם ״התראה״ משמשת בחלק מההקשרים.',
+  },
+  התראה: { symbol: '✉️', text: 'זכרו התראה באמצעות מכתב שמודיע מראש על צעד שעומד להינקט.' },
+}
+
+function vocabularyQuestion(item: Item, format: Format, reverseCards = false): Question {
   const entry = vocabByWord.get(item.label)!
   const pool = vocabulary.filter(
     (candidate) => candidate.word !== entry.word && candidate.level === entry.level,
   )
-  const reverse = format === 'recall'
+  const reverse = format === 'recall' || (format === 'cards' && reverseCards)
   const correct = reverse ? entry.word : entry.definition
   const similar = pool.filter(
     (candidate) => definitionType(candidate.definition) === definitionType(entry.definition),
@@ -202,19 +261,30 @@ function vocabularyQuestion(item: Item, format: Format): Question {
     itemId: item.id,
     format,
     title: reverse ? entry.definition : entry.word,
-    prompt: reverse ? 'איזו מילה מתאימה להגדרה? הדוגמה יכולה לעזור.' : 'מה פירוש המילה?',
-    context: reverse
-      ? entry.example.includes(entry.word)
-        ? entry.example.replaceAll(entry.word, '____')
-        : undefined
-      : undefined,
+    prompt:
+      format === 'cards' && reverse
+        ? 'איזו מילה מתאימה להגדרה?'
+        : reverse
+          ? 'איזו מילה מתאימה להגדרה? הדוגמה יכולה לעזור.'
+          : 'מה פירוש המילה?',
+    context:
+      format === 'recall'
+        ? entry.example.includes(entry.word)
+          ? entry.example.replaceAll(entry.word, '____')
+          : undefined
+        : undefined,
     correct,
     accepted: [correct],
-    options: options(
-      correct,
-      (similar.length >= 8 ? similar : pool).map((candidate) => candidate.definition),
-    ),
-    explanation: `${entry.word} — ${entry.definition}. ${entry.example}`,
+    options:
+      format === 'cards'
+        ? []
+        : options(
+            correct,
+            (similar.length >= 8 ? similar : pool).map((candidate) => candidate.definition),
+          ),
+    explanation:
+      format === 'cards' ? entry.example : `${entry.word} — ${entry.definition}. ${entry.example}`,
+    cardCue: format === 'cards' ? visualCues[item.label] : undefined,
   }
 }
 
@@ -257,6 +327,7 @@ function synonymQuestion(item: Item, format: Format, group?: Item[]): Question {
 
 export function makeQuestion(item: Item, format: Format, group?: Item[]): Question {
   const supported = format === 'match' && item.module !== 'syn' ? 'choice' : format
+  if (item.kind === 'position') return positionQuestion(item, supported)
   if (item.module === 'gem') return gemQuestion(item, supported)
   if (item.module === 'vocab') return vocabularyQuestion(item, supported)
   return synonymQuestion(item, supported, group)
@@ -265,7 +336,13 @@ export function makeQuestion(item: Item, format: Format, group?: Item[]): Questi
 export function eligibleItems(config: Config, progress: Progress) {
   const source = config.mode === 'mistakes' ? weakItems(progress) : items
   return source.filter(
-    (item) => config.modules.includes(item.module) && (!config.level || item.level === config.level),
+    (item) =>
+      config.modules.includes(item.module) &&
+      (!config.level || item.level === config.level) &&
+      (config.positionsOnly
+        ? item.kind === 'position'
+        : config.mode === 'mistakes' || item.kind !== 'position') &&
+      (!config.examOnly || (item.kind === 'vocab' && examWords.has(item.label))),
   )
 }
 
@@ -277,6 +354,8 @@ export function createSession(config: Config, progress: Progress, now = Date.now
   if (!queue.length) return null
   const format = config.mode === 'cards' ? 'cards' : config.format
   const questions = queue.map((item, index) => {
+    if (format === 'cards' && item.kind === 'vocab')
+      return vocabularyQuestion(item, 'cards', config.reverseCards)
     if (format !== 'match' || config.modules.length !== 1) return makeQuestion(item, format)
     const start = index - (index % 4)
     const group = queue.slice(start, start + 4)

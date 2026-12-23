@@ -22,8 +22,14 @@ export const modeNames: Record<Mode, string> = {
   topic: 'תרגול לפי נושא',
 }
 
+export const alphabet = [...'אבגדהוזחטיכלמנסעפצקרשת']
+export const finalLetters = 'ךםןףץ'
+export const standardLetter = (letter: string) => 'כמנפצ'[finalLetters.indexOf(letter)] ?? letter
+export const alphabetPositions = Object.fromEntries(
+  [...alphabet, ...finalLetters].map((letter) => [letter, alphabet.indexOf(standardLetter(letter)) + 1]),
+)
 export const letters = Object.fromEntries(
-  [...'אבגדהוזחטיכלמנסעפצקרשתךםןףץ'].map((letter, index) => [
+  [...alphabet, ...finalLetters].map((letter, index) => [
     letter,
     [
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 200, 300, 400, 20, 40, 50, 80,
@@ -31,7 +37,6 @@ export const letters = Object.fromEntries(
     ][index],
   ]),
 )
-export const finalLetters = 'ךםןףץ'
 export const gemWords = [
   'לב',
   'גל',
@@ -126,7 +131,7 @@ export type Item = {
   module: Module
   label: string
   level: Level
-  kind: 'letter' | 'word' | 'vocab' | 'syn'
+  kind: 'letter' | 'position' | 'word' | 'vocab' | 'syn'
 }
 export type Question = {
   itemId: string
@@ -139,8 +144,18 @@ export type Question = {
   explanation: string
   format: Format
   matching?: { word: string; context: string }[]
+  cardCue?: { symbol: string; text: string }
 }
-export type Config = { mode: Mode; modules: Module[]; count: number; level: Level | 0; format: Format }
+export type Config = {
+  mode: Mode
+  modules: Module[]
+  count: number
+  level: Level | 0
+  format: Format
+  examOnly?: boolean
+  reverseCards?: boolean
+  positionsOnly?: boolean
+}
 export type Session = {
   config: Config
   questions: Question[]
@@ -234,6 +249,9 @@ function isSession(value: unknown, catalog: ReadonlyMap<string, Item>): value is
     !config.modules.length ||
     !config.modules.every((module) => modules.includes(module as Module)) ||
     !formats.includes(String(config.format)) ||
+    (config.examOnly !== undefined && typeof config.examOnly !== 'boolean') ||
+    (config.reverseCards !== undefined && typeof config.reverseCards !== 'boolean') ||
+    (config.positionsOnly !== undefined && typeof config.positionsOnly !== 'boolean') ||
     ![0, 1, 2, 3].includes(Number(config.level)) ||
     !Number.isInteger(config.count) ||
     !natural(config.count) ||
@@ -252,6 +270,10 @@ function isSession(value: unknown, catalog: ReadonlyMap<string, Item>): value is
         catalog.has(q.itemId) &&
         ['title', 'prompt', 'correct', 'explanation'].every((key) => typeof q[key] === 'string') &&
         (q.context === undefined || typeof q.context === 'string') &&
+        (q.cardCue === undefined ||
+          (isObject(q.cardCue) &&
+            typeof q.cardCue.symbol === 'string' &&
+            typeof q.cardCue.text === 'string')) &&
         strings(q.options) &&
         strings(q.accepted) &&
         formats.includes(String(q.format)) &&
