@@ -1516,7 +1516,6 @@ function App({ uid, initial, logout }: {
           </button>
         </header>
         <main id="main" tabIndex={-1} className={page === 'practice' ? 'main practice-main' : 'main'}>
-          {sync === 'pending' && <p className="muted" role="status">ההתקדמות ממתינה לשמירה בענן.</p>}
           {sync === 'error' && (
             <div className="error" role="alert">
               <p>שמירת ההתקדמות בענן נכשלה.</p>
