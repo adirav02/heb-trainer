@@ -1472,3 +1472,18 @@ progress::-moz-progress-bar {
 .alphabet-reference .reference-detail {
   flex-wrap: wrap;
 }
+
+.account-gate {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+}
+
+.account-gate .panel {
+  width: min(100%, 30rem);
+}
+
+.account-gate .action-row {
+  justify-content: center;
+}

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth'
+import { auth, google, isOwner, loadCloudProgress, saveCloudProgress } from './firebase'
 import { Icon } from './icons'
 import {
   catalog,
@@ -24,7 +26,6 @@ import {
   finalLetters,
   letters,
   levelNames,
-  loadProgress,
   localDay,
   mastery,
   modeNames,
@@ -33,7 +34,6 @@ import {
   percentage,
   previousDay,
   recordAnswer,
-  saveProgress,
   standardLetter,
   validateAnswer,
 } from './model'
@@ -786,9 +786,13 @@ function Statistics({ progress }: { progress: Progress }) {
 function Settings({
   progress,
   change,
+  logout,
+  saving,
 }: {
   progress: Progress
-  change: (progress: Progress) => boolean
+  change: (progress: Progress) => void
+  logout: () => void
+  saving: boolean
 }) {
   const [message, setMessage] = useState('')
   function download() {
@@ -804,10 +808,9 @@ function Settings({
     if (!file) return
     try {
       const incoming = deserialize(await file.text(), catalog)
-      if (window.confirm('הקובץ יחליף את ההתקדמות ואת ההגדרות השמורות במכשיר. להמשיך?')) {
-        setMessage(
-          change(incoming) ? 'ההתקדמות יובאה בהצלחה.' : 'הקובץ נטען לתרגול הנוכחי, אך לא נשמר במכשיר.',
-        )
+      if (window.confirm('הקובץ יחליף את ההתקדמות ואת ההגדרות של החשבון. להמשיך?')) {
+        change(incoming)
+        setMessage('ההתקדמות נטענה מהקובץ.')
       }
     } catch {
       setMessage('לא ניתן לקרוא את הקובץ. בחרו קובץ התקדמות תקין שיוצא מהיישום.')
@@ -816,6 +819,11 @@ function Settings({
   return (
     <>
       <Intro title="הגדרות" detail="תצוגה ושמירת ההתקדמות שלכם." />
+      <Section title="חשבון Google">
+        <div className="panel block">
+          <button className="secondary" onClick={logout} disabled={saving}>התנתקות</button>
+        </div>
+      </Section>
       <Section title="תצוגה">
         <div className="panel block">
           <fieldset>
@@ -843,7 +851,7 @@ function Settings({
       </Section>
       <Section title="גיבוי התקדמות">
         <div className="panel block">
-          <p className="muted">ההתקדמות נשמרת בדפדפן. אפשר לייצא אותה כקובץ JSON ולהעביר למכשיר אחר.</p>
+          <p className="muted">ההתקדמות נשמרת בחשבון. אפשר לייצא גיבוי כקובץ JSON.</p>
           <div className="action-row">
             <button className="secondary" onClick={download}>
               <Icon name="download" size={18} />
@@ -1257,69 +1265,92 @@ function nextQuestion(session: Session, now: number): Session {
   return { ...session, index: session.index + 1, result: null, revealed: false, questionStarted: now }
 }
 
-function App() {
+function App({ uid, initial, logout }: {
+  uid: string
+  initial: Awaited<ReturnType<typeof loadCloudProgress>>
+  logout: () => void
+}) {
   const [page, setPage] = useState<Page>('home')
-  const [progress, setProgress] = useState(() => {
-    try {
-      return loadProgress(window.localStorage, catalog)
-    } catch {
-      return emptyProgress()
-    }
-  })
-  const state = useRef(progress)
-  const [storageError, setStorageError] = useState(false)
+  const [progress, setProgress] = useState(initial.progress)
+  const state = useRef(initial.progress)
+  const saved = useRef(initial)
+  const writing = useRef(false)
+  const active = useRef(true)
+  const [sync, setSync] = useState<'saved' | 'pending' | 'error' | 'conflict'>('saved')
   const [notice, setNotice] = useState('')
   const firstPage = useRef(true)
   const session = progress.session
+
+  async function flush() {
+    if (writing.current || !active.current) return
+    writing.current = true
+    setSync('pending')
+    try {
+      while (active.current && saved.current.progress !== state.current) {
+        const next = state.current
+        const revision = await saveCloudProgress(uid, saved.current.revision, next)
+        if (!active.current) return
+        if (!revision) {
+          setSync('conflict')
+          return
+        }
+        saved.current = { progress: next, revision }
+      }
+      setSync('saved')
+    } catch {
+      if (active.current) setSync('error')
+    } finally {
+      writing.current = false
+    }
+  }
+
   const commit = (next: Progress) => {
+    if (!active.current) return
     state.current = next
     setProgress(next)
-    try {
-      saveProgress(window.localStorage, next)
-      setStorageError(false)
-      return true
-    } catch {
-      setStorageError(true)
-      return false
-    }
+    void flush()
   }
   const writeSession = (updated: Session) => commit({ ...state.current, session: updated })
   useEffect(() => {
     document.documentElement.dataset.theme = progress.theme
+    return () => { delete document.documentElement.dataset.theme }
   }, [progress.theme])
   useEffect(() => {
-    let hiddenAt: number | undefined
-    function pauseForUnload() {
-      const current = state.current
-      if (!current.session || current.session.finished || current.session.pausedAt !== undefined) return
-      hiddenAt = Date.now()
-      try {
-        saveProgress(window.localStorage, {
-          ...current,
-          session: { ...current.session, pausedAt: hiddenAt },
-        })
-      } catch {
-        /* The last successful answer remains saved. */
-      }
+    active.current = true
+    function warnIfUnsaved(event: BeforeUnloadEvent) {
+      if (saved.current.progress === state.current) return
+      event.preventDefault()
+      event.returnValue = true
     }
-    function restoreFromCache(event: PageTransitionEvent) {
-      const active = state.current.session
-      if (!event.persisted || hiddenAt === undefined || !active || active.finished) return
-      const pause = Math.max(0, Date.now() - hiddenAt)
-      hiddenAt = undefined
-      writeSession({
-        ...active,
-        questionStarted: active.questionStarted + pause,
-        deadline: active.deadline ? active.deadline + pause : null,
-      })
-    }
-    window.addEventListener('pagehide', pauseForUnload)
-    window.addEventListener('pageshow', restoreFromCache)
+    window.addEventListener('beforeunload', warnIfUnsaved)
     return () => {
-      window.removeEventListener('pagehide', pauseForUnload)
-      window.removeEventListener('pageshow', restoreFromCache)
+      active.current = false
+      window.removeEventListener('beforeunload', warnIfUnsaved)
     }
   }, [])
+  useEffect(() => {
+    if (page !== 'practice') return
+    function updateVisibility() {
+      const session = state.current.session
+      if (!session || session.finished) return
+      const now = Date.now()
+      if (document.hidden && session.pausedAt === undefined) {
+        writeSession(session.deadline && session.deadline <= now
+          ? { ...session, finished: true }
+          : { ...session, pausedAt: now })
+      } else if (!document.hidden && session.pausedAt !== undefined) {
+        const pause = Math.max(0, now - session.pausedAt)
+        writeSession({
+          ...session,
+          pausedAt: undefined,
+          questionStarted: session.questionStarted + pause,
+          deadline: session.deadline ? session.deadline + pause : null,
+        })
+      }
+    }
+    document.addEventListener('visibilitychange', updateVisibility)
+    return () => document.removeEventListener('visibilitychange', updateVisibility)
+  }, [page])
   useEffect(() => {
     if (firstPage.current) {
       firstPage.current = false
@@ -1485,10 +1516,18 @@ function App() {
           </button>
         </header>
         <main id="main" tabIndex={-1} className={page === 'practice' ? 'main practice-main' : 'main'}>
-          {storageError && (
-            <p className="error" role="alert">
-              הדפדפן לא הצליח לשמור את ההתקדמות במכשיר.
-            </p>
+          {sync === 'pending' && <p className="muted" role="status">ההתקדמות ממתינה לשמירה בענן.</p>}
+          {sync === 'error' && (
+            <div className="error" role="alert">
+              <p>שמירת ההתקדמות בענן נכשלה.</p>
+              <button className="secondary" onClick={() => void flush()}>ניסיון נוסף</button>
+            </div>
+          )}
+          {sync === 'conflict' && (
+            <div className="error" role="alert">
+              <p>ההתקדמות השתנתה בחלון אחר. אפשר לייצא גיבוי בהגדרות לפני טעינת ההתקדמות מהענן.</p>
+              <button className="secondary" onClick={() => window.location.reload()}>טעינה מחדש</button>
+            </div>
           )}
           {notice && (
             <p className="error" role="alert">
@@ -1504,7 +1543,7 @@ function App() {
           )}
           {page === 'mistakes' && <Mistakes progress={progress} start={start} go={go} />}
           {page === 'progress' && <Statistics progress={progress} />}
-          {page === 'settings' && <Settings progress={progress} change={commit} />}
+          {page === 'settings' && <Settings progress={progress} change={commit} logout={logout} saving={sync !== 'saved'} />}
           {page === 'practice' && session && (
             <Practice
               key={`${session.started}-${session.index}`}
@@ -1540,7 +1579,101 @@ function App() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<App />)
+function AccountGate() {
+  const [user, setUser] = useState<User | null | undefined>(undefined)
+  const [loaded, setLoaded] = useState<{
+    uid: string
+    progress: Awaited<ReturnType<typeof loadCloudProgress>>
+  }>()
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!auth) return
+    const client = auth
+    return onAuthStateChanged(client, (next) => {
+      setLoaded(undefined)
+      setLoadFailed(false)
+      if (next && !isOwner(next)) {
+        setUser(null)
+        setError('אין לחשבון הזה הרשאה להיכנס.')
+        void signOut(client).catch(() => {})
+      } else {
+        setUser(next)
+      }
+    })
+  }, [])
+
+  useEffect(() => {
+    if (!user) return
+    let cancelled = false
+    void loadCloudProgress(user.uid).then(
+      (progress) => { if (!cancelled) setLoaded({ uid: user.uid, progress }) },
+      () => { if (!cancelled) setLoadFailed(true) },
+    )
+    return () => { cancelled = true }
+  }, [user, attempt])
+
+  async function login() {
+    if (!auth) return
+    setBusy(true)
+    setError('')
+    try {
+      await signInWithPopup(auth, google)
+    } catch {
+      setError('הכניסה עם Google לא הצליחה. יש לוודא שנבחר החשבון המורשה.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function logout() {
+    if (!auth) return
+    try {
+      await signOut(auth)
+      setError('')
+    } catch {
+      setLoaded(undefined)
+      setLoadFailed(true)
+      setError('ההתנתקות נכשלה. אפשר לנסות שוב.')
+    }
+  }
+
+  if (user && loaded?.uid === user.uid && !loadFailed)
+    return <App key={user.uid} uid={user.uid} initial={loaded.progress} logout={() => void logout()} />
+
+  return (
+    <main className="account-gate">
+      <section className="panel empty">
+        <h1>מילה טובה</h1>
+        {error && <p className="error" role="alert">{error}</p>}
+        {!auth && <p role="alert">החיבור ל־Firebase עדיין לא הוגדר.</p>}
+        {auth && !user && user !== undefined && (
+          <button className="primary" disabled={busy} onClick={() => void login()}>כניסה עם Google</button>
+        )}
+        {auth && (user === undefined || (user && !loadFailed)) && (
+          <p role="status">{user ? 'טוען את ההתקדמות…' : 'בודק את מצב ההתחברות…'}</p>
+        )}
+        {user && (
+          <div className="action-row">
+            {loadFailed && (
+              <button className="primary" onClick={() => {
+                setLoadFailed(false)
+                setAttempt(attempt + 1)
+              }}>טעינה מחדש של ההתקדמות</button>
+            )}
+            <button className="secondary" onClick={() => void logout()}>התנתקות</button>
+          </div>
+        )}
+        {loadFailed && <p className="error" role="alert">טעינת ההתקדמות מהענן נכשלה.</p>}
+      </section>
+    </main>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(<AccountGate />)
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register(new URL('sw.js', document.baseURI)).catch(() => {})

@@ -3,3 +3,10 @@ dist/
 
 # Local source document for the Hebrew exam deck
 /מבחן בעברית.pdf
+
+.env
+.env.*
+!.env.example
+.firebase/
+firebase-debug*.log
+database-debug.log

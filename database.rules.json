@@ -1,0 +1,16 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "progress": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid && auth.token.email === 'adirav2002@gmail.com' && auth.token.email_verified === true && auth.token.firebase.sign_in_provider === 'google.com'",
+        ".write": "auth != null && auth.uid === $uid && auth.token.email === 'adirav2002@gmail.com' && auth.token.email_verified === true && auth.token.firebase.sign_in_provider === 'google.com' && newData.exists()",
+        ".validate": "newData.hasChildren(['revision', 'data'])",
+        "revision": { ".validate": "newData.isString() && newData.val().length === 36" },
+        "data": { ".validate": "newData.isString()" },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}
