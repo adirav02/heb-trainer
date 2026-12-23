@@ -1487,3 +1487,110 @@ progress::-moz-progress-bar {
 .account-gate .action-row {
   justify-content: center;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(
+    .hero-button,
+    .primary,
+    .secondary,
+    .text-button,
+    .icon-button,
+    .module-card,
+    .mode-card,
+    .letter-grid button,
+    .answers button,
+    .flash-face,
+    .flash-grade,
+    .topic-option,
+    .sidebar nav button,
+    .theme-control,
+    .bottom-nav button
+  ) {
+    transition:
+      translate 160ms ease-out,
+      scale 140ms ease-out,
+      background-color 150ms ease-out,
+      border-color 150ms ease-out,
+      color 150ms ease-out;
+  }
+
+  :where(
+    .hero-button,
+    .primary,
+    button.secondary,
+    .icon-button,
+    .module-card,
+    .mode-card,
+    .letter-grid button,
+    .answers button,
+    .flash-face,
+    .flash-grade,
+    .bottom-nav button
+  ):active:not(:disabled) {
+    translate: 0 1px;
+    scale: 0.98;
+  }
+
+  :where(.hero, .intro, .question, .flash-stack, .feedback, .summary, .account-gate > .panel) {
+    animation: content-in 220ms ease-out;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    :where(
+      .hero-button,
+      .primary,
+      button.secondary,
+      .module-card,
+      .mode-card,
+      .flash-face,
+      .flash-grade
+    ):hover:not(:active, :disabled) {
+      translate: 0 -2px;
+    }
+
+    .brand-mark,
+    .hero-art,
+    .module-card-top > svg,
+    .mode-card > svg:last-child {
+      transition: translate 180ms ease-out, rotate 180ms ease-out, color 150ms ease-out;
+    }
+
+    .brand:hover .brand-mark {
+      rotate: -5deg;
+    }
+
+    .hero:has(.hero-button:hover) .hero-art {
+      translate: 0 -4px;
+    }
+
+    .module-card:hover .module-card-top > svg,
+    .mode-card:hover > svg:last-child {
+      translate: -3px;
+    }
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .module-card:hover .module-card-top > svg,
+  .mode-card:hover > svg:last-child,
+  .entry summary:hover {
+    color: var(--accent);
+  }
+
+  .bottom-nav button:hover,
+  .topic-option:hover {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
+}
+
+@keyframes content-in {
+  from {
+    opacity: 0.65;
+    translate: 0 5px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
