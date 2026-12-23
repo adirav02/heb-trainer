@@ -45,6 +45,9 @@ jobs:
       - uses: actions/configure-pages@v6.0.0
       - uses: actions/upload-pages-artifact@v5.0.1
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: dist
       - id: publish
         uses: actions/deploy-pages@v5.0.1
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
