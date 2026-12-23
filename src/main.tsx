@@ -1622,8 +1622,27 @@ function AccountGate() {
     setError('')
     try {
       await signInWithPopup(auth, google)
-    } catch {
-      setError('הכניסה עם Google לא הצליחה. יש לוודא שנבחר החשבון המורשה.')
+    } catch (failure) {
+      const code = failure instanceof Error && 'code' in failure && typeof failure.code === 'string'
+        ? failure.code
+        : ''
+      switch (code) {
+        case 'auth/popup-blocked':
+          setError('הדפדפן חסם את חלון הכניסה. אפשרו חלונות קופצים לאתר ונסו שוב.')
+          break
+        case 'auth/popup-closed-by-user':
+        case 'auth/cancelled-popup-request':
+          setError('חלון הכניסה נסגר לפני השלמת ההתחברות. נסו שוב והשאירו אותו פתוח.')
+          break
+        case 'auth/network-request-failed':
+          setError('לא ניתן להתחבר לשירות הכניסה של Google. בדקו את החיבור ונסו שוב.')
+          break
+        case 'auth/unauthorized-domain':
+          setError('כתובת האתר אינה מורשית לכניסה עם Google בפרויקט Firebase.')
+          break
+        default:
+          setError(code ? `הכניסה עם Google נכשלה (${code}).` : 'הכניסה עם Google נכשלה. נסו שוב.')
+      }
     } finally {
       setBusy(false)
     }
