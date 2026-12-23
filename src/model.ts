@@ -1,6 +1,7 @@
 export type Module = 'gem' | 'vocab' | 'syn'
 export type Level = 1 | 2 | 3
-export type Mode = 'quick' | 'cards' | 'timed' | 'mistakes' | 'mixed' | 'custom' | 'topic'
+export type Mode = 'quick' | 'cards' | 'timed' | 'mistakes' | 'mixed' | 'custom' | 'topic' | 'test'
+export type WordPool = 'learning' | 'unseen'
 export type Format = 'choice' | 'recall' | 'cards' | 'match'
 export type Vocabulary = { word: string; definition: string; example: string; level: Level }
 export type Synonym = { word: string; match: string; context: string; note?: string; level: Level }
@@ -19,6 +20,7 @@ export const modeNames: Record<Mode, string> = {
   mistakes: 'חזרה על טעויות',
   mixed: 'תרגול משולב',
   custom: 'תרגול מותאם',
+  test: 'מבחן מילים',
   topic: 'תרגול לפי נושא',
 }
 
@@ -153,6 +155,7 @@ export type Config = {
   level: Level | 0
   format: Format
   examOnly?: boolean
+  wordPool?: WordPool
   reverseCards?: boolean
   positionsOnly?: boolean
 }
@@ -210,6 +213,12 @@ export function mastery(record?: RecordOfItem, now = Date.now()) {
   return record.streak >= 4 ? 'נלמד היטב' : 'בלמידה'
 }
 
+export function inWordPool(record: RecordOfItem | undefined, pool: WordPool, now: number) {
+  const status = mastery(record, now)
+  if (pool === 'unseen') return status === 'טרם נלמד'
+  return !!record?.marked || (status !== 'טרם נלמד' && status !== 'נלמד היטב')
+}
+
 export function recordAnswer(progress: Progress, attempt: Attempt): Progress {
   const before = progress.items[attempt.id] ?? emptyRecord()
   const streak = attempt.correct ? before.streak + 1 : 0
@@ -249,6 +258,7 @@ function isSession(value: unknown, catalog: ReadonlyMap<string, Item>): value is
     !config.modules.length ||
     !config.modules.every((module) => modules.includes(module as Module)) ||
     !formats.includes(String(config.format)) ||
+    (config.wordPool !== undefined && config.wordPool !== 'learning' && config.wordPool !== 'unseen') ||
     (config.examOnly !== undefined && typeof config.examOnly !== 'boolean') ||
     (config.reverseCards !== undefined && typeof config.reverseCards !== 'boolean') ||
     (config.positionsOnly !== undefined && typeof config.positionsOnly !== 'boolean') ||

@@ -10,6 +10,7 @@ import {
   finalLetters,
   gematria,
   gemWords,
+  inWordPool,
   letters,
   loadProgress,
   mastery,
@@ -20,7 +21,7 @@ import {
   storageKey,
   validateAnswer,
 } from '../src/model'
-import type { Item, Session } from '../src/model'
+import type { Item, Progress, Session } from '../src/model'
 
 test('all 22 values and five standard final forms are correct', () => {
   const groups = [
@@ -114,6 +115,16 @@ test('progress and the active question round-trip in storage and JSON', () => {
   saveProgress(storage, progress)
   assert.deepEqual(loadProgress(storage, catalog), progress)
   assert.deepEqual(deserialize(JSON.stringify(progress), catalog), progress)
+  const testProgress: Progress = {
+    ...progress,
+    session: {
+      ...session,
+      config: { ...session.config, mode: 'test' },
+      deadline: null,
+      finished: true,
+    },
+  }
+  assert.deepEqual(deserialize(JSON.stringify(testProgress), catalog), testProgress)
   data.set(storageKey, 'broken JSON')
   assert.deepEqual(loadProgress(storage, catalog), emptyProgress())
   assert.throws(() => deserialize('{"version":3}', catalog))
@@ -124,12 +135,19 @@ test('mastery and review intervals recover after mistakes', () => {
   const attempt = { id: item.id, module: item.module, at: now, ms: 1000, correct: true }
   let progress = emptyProgress()
   assert.equal(mastery(progress.items[item.id], now), 'טרם נלמד')
+  assert(inWordPool(undefined, 'unseen', now))
+  assert(!inWordPool(undefined, 'learning', now))
   for (let step = 0; step < 4; step++) progress = recordAnswer(progress, attempt)
   const learned = progress.items[item.id]
   assert.equal(mastery(learned, now), 'נלמד היטב')
   assert.equal(mastery(learned, learned.due), 'טעון חזרה')
+  assert(!inWordPool(learned, 'learning', now))
+  assert(inWordPool(learned, 'learning', learned.due))
+  assert(inWordPool({ ...learned, marked: true }, 'learning', now))
   progress = recordAnswer(progress, { ...attempt, correct: false })
   assert.equal(progress.items[item.id].streak, 0)
+  assert(inWordPool(progress.items[item.id], 'learning', now))
+  assert(!inWordPool(progress.items[item.id], 'unseen', now))
   assert(progress.items[item.id].due < learned.due)
   assert.equal(mastery(progress.items[item.id], now), 'טעון חזרה')
 })

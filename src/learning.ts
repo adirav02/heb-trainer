@@ -8,6 +8,7 @@ import {
   gematria,
   gemBreakdown,
   gemWords,
+  inWordPool,
   letters,
   modules,
   normalize,
@@ -333,7 +334,7 @@ export function makeQuestion(item: Item, format: Format, group?: Item[]): Questi
   return synonymQuestion(item, supported, group)
 }
 
-export function eligibleItems(config: Config, progress: Progress) {
+export function eligibleItems(config: Config, progress: Progress, now = Date.now()) {
   const source = config.mode === 'mistakes' ? weakItems(progress) : items
   return source.filter(
     (item) =>
@@ -342,15 +343,19 @@ export function eligibleItems(config: Config, progress: Progress) {
       (config.positionsOnly
         ? item.kind === 'position'
         : config.mode === 'mistakes' || item.kind !== 'position') &&
-      (!config.examOnly || (item.kind === 'vocab' && examWords.has(item.label))),
+      (!config.examOnly || (item.kind === 'vocab' && examWords.has(item.label))) &&
+      (!config.wordPool ||
+        ((item.kind === 'vocab' || item.kind === 'syn') &&
+          inWordPool(progress.items[item.id], config.wordPool, now))),
   )
 }
 
 export function createSession(config: Config, progress: Progress, now = Date.now()): Session | null {
-  const queue = weightedQueue(eligibleItems(config, progress), progress, config, now).slice(
-    0,
-    config.count,
-  )
+  const pool = eligibleItems(config, progress, now)
+  const ordered = config.mode === 'test'
+    ? shuffle([...new Map(pool.map((item) => [item.id, item])).values()])
+    : weightedQueue(pool, progress, config, now)
+  const queue = ordered.slice(0, config.count)
   if (!queue.length) return null
   const format = config.mode === 'cards' ? 'cards' : config.format
   const questions = queue.map((item, index) => {

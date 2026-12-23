@@ -37,10 +37,10 @@ import {
   standardLetter,
   validateAnswer,
 } from './model'
-import type { Config, Format, Level, Mode, Module, Progress, Session } from './model'
+import type { Config, Format, Level, Mode, Module, Progress, Session, WordPool } from './model'
 import './style.css'
 
-type Page = 'home' | Module | 'cards' | 'mistakes' | 'progress' | 'settings' | 'custom' | 'practice'
+type Page = 'home' | Module | 'cards' | 'mistakes' | 'progress' | 'settings' | 'custom' | 'test' | 'practice'
 const navigation: { page: Page; text: string; icon?: string }[] = [
   { page: 'home', text: 'בית' },
   { page: 'gem', text: moduleNames.gem },
@@ -70,6 +70,7 @@ const selectModes: { mode: Mode; sub: string; icon: string; color: string }[] = 
   { mode: 'timed', sub: 'דקה אחת, כמה שיותר תשובות', icon: 'timed', color: 'orange' },
   { mode: 'mistakes', sub: 'חיזוק נושאים שדורשים חזרה', icon: 'mistakes', color: 'rose' },
   { mode: 'mixed', sub: 'שאלות משלושה נושאים בתרגול אחד', icon: 'mixed', color: 'green' },
+  { mode: 'test', sub: 'בחירת מילון וקבלת ציון בסיום', icon: 'target', color: 'green' },
   { mode: 'custom', sub: 'בחירת נושא, רמה ומספר שאלות', icon: 'custom', color: 'blue' },
   { mode: 'quick', sub: 'סבב של עד חמש דקות', icon: 'bolt', color: 'purple' },
 ]
@@ -229,7 +230,7 @@ function Dashboard({
               key={mode}
               className="panel mode-card"
               onClick={() => {
-                if (mode === 'cards' || mode === 'mistakes' || mode === 'custom') go(mode)
+                if (mode === 'cards' || mode === 'mistakes' || mode === 'custom' || mode === 'test') go(mode)
                 else if (mode === 'quick') start()
                 else start({ mode, count: mode === 'timed' ? 30 : 15 })
               }}
@@ -314,6 +315,22 @@ function AlphabetReference({
   )
 }
 
+function WordPoolField({ value, change }: {
+  value: WordPool | ''
+  change: (value: WordPool | '') => void
+}) {
+  return (
+    <label className="field">
+      אילו מילים לתרגל?
+      <select value={value} onChange={(event) => change(event.target.value as WordPool | '')}>
+        <option value="">כל המילים</option>
+        <option value="learning">מילים בלמידה או לחזרה</option>
+        <option value="unseen">מילים שטרם תורגלו</option>
+      </select>
+    </label>
+  )
+}
+
 function Topic({
   module,
   progress,
@@ -326,6 +343,7 @@ function Topic({
   toggle: (id: string) => void
 }) {
   const [level, setLevel] = useState<0 | Level>(0)
+  const [wordPool, setWordPool] = useState<WordPool | ''>('')
   const [query, setQuery] = useState('')
   const formats: Format[] =
     module === 'syn' ? ['choice', 'match', 'cards'] : ['choice', 'recall', 'cards']
@@ -352,6 +370,7 @@ function Topic({
             ))}
           </select>
         </label>
+        {module !== 'gem' && <WordPoolField value={wordPool} change={setWordPool} />}
         <div className="action-row">
           {formats.map((format, index) => (
             <button
@@ -364,6 +383,7 @@ function Topic({
                   format,
                   level,
                   count: 12,
+                  wordPool: wordPool || undefined,
                 })
               }
             >
@@ -392,6 +412,7 @@ function Topic({
                   format: 'cards',
                   level,
                   count: 12,
+                  wordPool: wordPool || undefined,
                   examOnly: true,
                 })
               }
@@ -457,43 +478,60 @@ function Topic({
 }
 
 function Configurator({
-  cardMode,
+  mode,
+  progress,
   start,
 }: {
-  cardMode: boolean
+  mode: 'cards' | 'custom' | 'test'
+  progress: Progress
   start: (config: Partial<Config>) => void
 }) {
+  const cardMode = mode === 'cards'
+  const testMode = mode === 'test'
+  const [glossary, setGlossary] = useState<'vocab' | 'exam' | 'syn' | 'mixed'>('vocab')
   const [selected, setSelected] = useState<Module[]>(cardMode ? ['vocab'] : modules)
+  const [wordPool, setWordPool] = useState<WordPool | ''>('')
   const [level, setLevel] = useState<0 | Level>(0)
   const [count, setCount] = useState(12)
   const [format, setFormat] = useState<Format>(cardMode ? 'cards' : 'choice')
   const [examOnly, setExamOnly] = useState(false)
   const [reverseCards, setReverseCards] = useState(false)
-  const practiceModules: Module[] = examOnly ? ['vocab'] : selected
+  const useExamGlossary = testMode ? glossary === 'exam' : examOnly
+  const practiceModules: Module[] = testMode
+    ? glossary === 'mixed' ? ['vocab', 'syn'] : [glossary === 'syn' ? 'syn' : 'vocab']
+    : examOnly ? ['vocab'] : selected
+  const activeWordPool = !testMode && practiceModules.some((module) => module !== 'gem')
+    ? wordPool || undefined
+    : undefined
   const matchAllowed = selected.length === 1 && selected[0] === 'syn'
+  const config: Config = {
+    mode,
+    modules: practiceModules,
+    level,
+    count,
+    format: format === 'match' && !matchAllowed ? 'choice' : format,
+    examOnly: useExamGlossary,
+    reverseCards,
+    wordPool: activeWordPool,
+  }
+  const hasEligibleItems = eligibleItems(config, progress).length > 0
   return (
     <>
       <Intro
-        title={cardMode ? 'כרטיסיות' : 'תרגול מותאם'}
+        title={modeNames[mode]}
         detail={
           cardMode
             ? 'נסו להיזכר לפני הפיכת הכרטיס, ואז דרגו את התשובה שלכם.'
-            : 'בחרו את הנושאים ואת אופן התרגול שמתאימים לכם.'
+            : testMode
+              ? 'בחרו מילון ומספר שאלות. הציון יוצג בסיום המבחן.'
+              : 'בחרו את הנושאים ואת אופן התרגול שמתאימים לכם.'
         }
       />
       <form
         className="panel block config"
         onSubmit={(event) => {
           event.preventDefault()
-          start({
-            mode: cardMode ? 'cards' : 'custom',
-            modules: practiceModules,
-            level,
-            count,
-            format: matchAllowed || format !== 'match' ? format : 'choice',
-            examOnly,
-            reverseCards,
-          })
+          start(config)
         }}
       >
         {cardMode && (
@@ -519,7 +557,18 @@ function Configurator({
             </div>
           </fieldset>
         )}
-        {!examOnly && (
+        {testMode && (
+          <label className="field">
+            מילון למבחן
+            <select value={glossary} onChange={(event) => setGlossary(event.target.value as typeof glossary)}>
+              <option value="vocab">כל אוצר המילים</option>
+              <option value="exam">מילון מבחן העברית</option>
+              <option value="syn">מילים נרדפות</option>
+              <option value="mixed">מבחן אקראי מעורב · אוצר מילים ונרדפות</option>
+            </select>
+          </label>
+        )}
+        {!testMode && !examOnly && (
           <fieldset>
             <legend>נושאים</legend>
             <div className="topic-options">
@@ -544,6 +593,9 @@ function Configurator({
           </fieldset>
         )}
         <div className="form-grid">
+          {!testMode && practiceModules.some((module) => module !== 'gem') && (
+            <WordPoolField value={wordPool} change={setWordPool} />
+          )}
           {cardMode && practiceModules.includes('vocab') && (
             <label className="field">
               כיוון התרגול
@@ -581,7 +633,7 @@ function Configurator({
               onChange={(event) => setCount(Number(event.target.value))}
             />
           </label>
-          {!cardMode && (
+          {mode === 'custom' && (
             <label className="field">
               סוג תרגול
               <select
@@ -599,14 +651,9 @@ function Configurator({
             </label>
           )}
         </div>
-        <button
-          className="primary"
-          disabled={
-            !eligibleItems({ ...defaults, modules: practiceModules, level, examOnly }, emptyProgress())
-              .length
-          }
-        >
-          {cardMode ? 'הצגת כרטיסיות' : 'התחלת תרגול'}
+        {!hasEligibleItems && <p className="muted">אין פריטים שמתאימים לבחירה.</p>}
+        <button className="primary" disabled={!hasEligibleItems}>
+          {cardMode ? 'הצגת כרטיסיות' : testMode ? 'התחלת מבחן' : 'התחלת תרגול'}
           <Icon name="arrow" size={18} />
         </button>
       </form>
@@ -679,6 +726,9 @@ function Statistics({ progress }: { progress: Progress }) {
     : null
   const mastered = (kind: string) =>
     items.filter((item) => item.kind === kind && mastery(progress.items[item.id]) === 'נלמד היטב').length
+  const recalledWords = [...catalog.values()].filter(
+    (item) => item.kind === 'vocab' && (progress.items[item.id]?.correct ?? 0) > 0,
+  ).length
   const now = Date.now()
   const days = Array.from({ length: 14 }, (_, index) => previousDay(now, 13 - index))
   const byDay = new Map<string, typeof history>()
@@ -694,6 +744,7 @@ function Statistics({ progress }: { progress: Progress }) {
     ['דיוק כולל', history.length ? `${percentage(history)}%` : '—', 'target', 'purple'],
     ['זמן תשובה ממוצע', avg === null ? '—' : `${avg} שנ׳`, 'timed', 'blue'],
     ['רצף תרגול', streakLabel(progress), 'flame', 'orange'],
+    ['מילים שנענו נכון לפחות פעם אחת', String(recalledWords), 'vocab', 'green'],
     ['מילים שנלמדו היטב', String(mastered('vocab')), 'vocab', 'green'],
     ['אותיות שנלמדו היטב', String(mastered('letter')), 'gem', 'purple'],
     ['נרדפות שנלמדו היטב', String(mastered('syn')), 'syn', 'green'],
@@ -712,6 +763,7 @@ function Statistics({ progress }: { progress: Progress }) {
           </div>
         ))}
       </div>
+      <p className="muted">מילה נלמדת היטב אחרי ארבע תשובות נכונות ברצף, עד מועד החזרה או סימון לחזרה. בכרטיסיות, בחירה ב״זכרתי״ נספרת כתשובה נכונה.</p>
       <Section title="דיוק לפי נושא">
         <div className="panel block accuracy">
           {modules.map((module) => {
@@ -1040,6 +1092,7 @@ function Practice({
   const [input, setInput] = useState('')
   const [now, setNow] = useState(Date.now)
   const question = session.questions[session.index]
+  const testMode = session.config.mode === 'test'
   const card = question.format === 'cards'
   const isRecall = question.format === 'recall'
   const marked = progress.items[question.itemId]?.marked
@@ -1098,7 +1151,7 @@ function Practice({
           {session.config.positionsOnly
             ? 'סדר הא״ב'
             : session.config.examOnly
-              ? 'מבחן העברית'
+              ? (testMode ? 'מבחן מילים · מילון מבחן העברית' : 'מבחן העברית')
               : modeNames[session.config.mode]}
         </span>
         {session.deadline && !session.finished && (
@@ -1111,7 +1164,7 @@ function Practice({
       {session.finished ? (
         <div className="panel block summary">
           <Badge name="check" color="green" />
-          <h1 tabIndex={-1}>התרגול הסתיים</h1>
+          <h1 tabIndex={-1}>{testMode ? 'המבחן הסתיים' : 'התרגול הסתיים'}</h1>
           <div className="summary-score">
             <strong>
               {session.correct} / {session.answered}
@@ -1404,7 +1457,7 @@ function App({ uid, initial, logout }: {
   function start(config: Partial<Config> = {}) {
     const next = createSession({ ...defaults, ...config }, state.current)
     if (!next) {
-      setNotice('אין פריטים שמתאימים לבחירה. אפשר לשנות נושא או רמת קושי.')
+      setNotice('אין פריטים שמתאימים לבחירה. אפשר לשנות את בחירת המילים, הנושא או רמת הקושי.')
       return
     }
     setNotice('')
@@ -1430,8 +1483,9 @@ function App({ uid, initial, logout }: {
     if (isFlashcard && (!active.revealed || selfGrade === undefined)) return
     const correct = selfGrade ?? validateAnswer(value, question.accepted)
     const ms = Math.max(0, now - active.questionStarted)
+    const isTest = active.config.mode === 'test'
     const retry =
-      !correct && !active.retried.includes(question.itemId) && active.config.mode !== 'custom'
+      !isTest && !correct && !active.retried.includes(question.itemId) && active.config.mode !== 'custom'
     const updated: Session = {
       ...active,
       result: { correct, answer: value },
@@ -1449,7 +1503,7 @@ function App({ uid, initial, logout }: {
         ms,
         correct,
       }),
-      session: isFlashcard ? nextQuestion(updated, now) : updated,
+      session: isFlashcard || isTest ? nextQuestion(updated, now) : updated,
     })
   }
   function advance() {
@@ -1537,8 +1591,8 @@ function App({ uid, initial, logout }: {
           {(page === 'gem' || page === 'vocab' || page === 'syn') && (
             <Topic key={page} module={page} progress={progress} start={start} toggle={toggle} />
           )}
-          {(page === 'custom' || page === 'cards') && (
-            <Configurator key={page} cardMode={page === 'cards'} start={start} />
+          {(page === 'custom' || page === 'cards' || page === 'test') && (
+            <Configurator key={page} mode={page} progress={progress} start={start} />
           )}
           {page === 'mistakes' && <Mistakes progress={progress} start={start} go={go} />}
           {page === 'progress' && <Statistics progress={progress} />}
