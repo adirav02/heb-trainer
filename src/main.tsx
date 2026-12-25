@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth'
 import { auth, google, isOwner, loadCloudProgress, saveCloudProgress } from './firebase'
 import { Icon } from './icons'
+import { useInstallOption } from './install'
 import {
   catalog,
   createSession,
@@ -58,6 +59,32 @@ const mobileNav: typeof navigation = [
   { ...navigation[6], text: 'התקדמות' },
   navigation[7],
 ]
+
+function AppNavigation({ mobile = false, page, go }: {
+  mobile?: boolean
+  page: Page
+  go: (destination: Page) => void
+}) {
+  return (
+    <nav
+      className={mobile ? 'bottom-nav' : undefined}
+      aria-label={mobile ? 'ניווט לנייד' : 'ניווט ראשי'}
+    >
+      {(mobile ? mobileNav : navigation).map((link) => (
+        <button
+          key={link.page}
+          className={link.page === 'progress' ? 'nav-divider' : undefined}
+          aria-current={page === link.page ? 'page' : undefined}
+          onClick={() => go(link.page)}
+        >
+          <Icon name={link.icon ?? link.page} size={mobile ? 22 : 21} />
+          <span>{link.text}</span>
+        </button>
+      ))}
+    </nav>
+  )
+}
+
 const moduleStyle = { gem: 'purple', vocab: 'blue', syn: 'green' }
 const formatNames: Record<Format, string> = {
   choice: 'בחירה מרובה',
@@ -353,6 +380,10 @@ function Topic({
   const [level, setLevel] = useState<0 | Level>(0)
   const [wordPool, setWordPool] = useState<WordPool | ''>('')
   const [query, setQuery] = useState('')
+  const search = query.trim()
+  const entries = (module === 'vocab' ? vocabulary : module === 'syn' ? synonyms : []).filter(
+    (entry) => (!level || entry.level === level) && (!search || entry.word.includes(search)),
+  )
   const formats: Format[] =
     module === 'syn' ? ['choice', 'match', 'cards'] : ['choice', 'recall', 'cards']
   const amount = {
@@ -441,43 +472,33 @@ function Topic({
             />
           </label>
           <div className="catalog">
-            {(module === 'vocab' ? vocabulary : synonyms)
-              .filter(
-                (entry) =>
-                  (!level || entry.level === level) &&
-                  (!query.trim() || entry.word.includes(query.trim())),
+            {entries.map((entry) => {
+              const id = `${module}:${entry.word}`
+              return (
+                <details className="panel entry" key={id}>
+                  <summary>
+                    <strong>{entry.word}</strong>
+                    <span>
+                      {levelNames[entry.level]} · {mastery(progress.items[id])}
+                    </span>
+                  </summary>
+                  <p>{'definition' in entry ? entry.definition : entry.match}</p>
+                  <p className="muted">
+                    {'example' in entry ? entry.example : entry.context.replace(/[{}]/g, '')}
+                  </p>
+                  {'note' in entry && entry.note && <p>{entry.note}</p>}
+                  <button
+                    className="secondary"
+                    aria-pressed={!!progress.items[id]?.marked}
+                    onClick={() => toggle(id)}
+                  >
+                    <Icon name="bookmark" size={17} />
+                    {progress.items[id]?.marked ? 'הסרה מהחזרה' : 'סימון לחזרה'}
+                  </button>
+                </details>
               )
-              .map((entry) => {
-                const id = `${module}:${entry.word}`
-                return (
-                  <details className="panel entry" key={id}>
-                    <summary>
-                      <strong>{entry.word}</strong>
-                      <span>
-                        {levelNames[entry.level]} · {mastery(progress.items[id])}
-                      </span>
-                    </summary>
-                    <p>{'definition' in entry ? entry.definition : entry.match}</p>
-                    <p className="muted">
-                      {'example' in entry ? entry.example : entry.context.replace(/[{}]/g, '')}
-                    </p>
-                    {'note' in entry && entry.note && <p>{entry.note}</p>}
-                    <button
-                      className="secondary"
-                      aria-pressed={!!progress.items[id]?.marked}
-                      onClick={() => toggle(id)}
-                    >
-                      <Icon name="bookmark" size={17} />
-                      {progress.items[id]?.marked ? 'הסרה מהחזרה' : 'סימון לחזרה'}
-                    </button>
-                  </details>
-                )
-              })}
-            {!(module === 'vocab' ? vocabulary : synonyms).some(
-              (entry) =>
-                (!level || entry.level === level) &&
-                (!query.trim() || entry.word.includes(query.trim())),
-            ) && <p className="muted">לא נמצאו מילים לחיפוש הזה.</p>}
+            })}
+            {!entries.length && <p className="muted">לא נמצאו מילים לחיפוש הזה.</p>}
           </div>
         </Section>
       )}
@@ -848,11 +869,13 @@ function Settings({
   change,
   logout,
   saving,
+  installOption,
 }: {
   progress: Progress
   change: (progress: Progress) => void
   logout: () => void
   saving: boolean
+  installOption: ReactNode
 }) {
   const [message, setMessage] = useState('')
   function download() {
@@ -879,6 +902,11 @@ function Settings({
   return (
     <>
       <Intro title="הגדרות" detail="תצוגה ושמירת ההתקדמות שלכם." />
+      {installOption && (
+        <Section title="התקנה">
+          <div className="panel block">{installOption}</div>
+        </Section>
+      )}
       <Section title="חשבון Google">
         <div className="panel block">
           <button className="secondary" onClick={logout} disabled={saving}>התנתקות</button>
@@ -1330,10 +1358,11 @@ function nextQuestion(session: Session, now: number): Session {
   return { ...session, index: session.index + 1, result: null, revealed: false, questionStarted: now }
 }
 
-function App({ uid, initial, logout }: {
+function App({ uid, initial, logout, installOption }: {
   uid: string
   initial: Awaited<ReturnType<typeof loadCloudProgress>>
   logout: () => void
+  installOption: ReactNode
 }) {
   const [page, setPage] = useState<Page>('home')
   const [progress, setProgress] = useState(initial.progress)
@@ -1344,6 +1373,7 @@ function App({ uid, initial, logout }: {
   const [sync, setSync] = useState<'saved' | 'pending' | 'error' | 'conflict'>('saved')
   const [notice, setNotice] = useState('')
   const firstPage = useRef(true)
+  const main = useRef<HTMLElement>(null)
   const session = progress.session
 
   async function flush() {
@@ -1416,13 +1446,14 @@ function App({ uid, initial, logout }: {
     document.addEventListener('visibilitychange', updateVisibility)
     return () => document.removeEventListener('visibilitychange', updateVisibility)
   }, [page])
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (firstPage.current) {
       firstPage.current = false
       return
     }
-    window.scrollTo(0, 0)
-    document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true })
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+    const destination = main.current?.querySelector<HTMLElement>('h1[tabindex]') ?? main.current
+    destination?.focus({ preventScroll: true })
   }, [page])
   useEffect(() => {
     const deadline = session?.deadline
@@ -1538,19 +1569,7 @@ function App({ uid, initial, logout }: {
             <small>אימון לדפ״ר</small>
           </span>
         </button>
-        <nav aria-label="ניווט ראשי">
-          {navigation.map((link, index) => (
-            <button
-              key={link.page}
-              className={`${page === link.page ? 'selected' : ''} ${index === 6 ? 'nav-divider' : ''}`}
-              aria-current={page === link.page ? 'page' : undefined}
-              onClick={() => go(link.page)}
-            >
-              <Icon name={link.page} size={21} />
-              {link.text}
-            </button>
-          ))}
-        </nav>
+        <AppNavigation page={page} go={go} />
         <button
           className="theme-control"
           onClick={() => {
@@ -1581,7 +1600,7 @@ function App({ uid, initial, logout }: {
             <Icon name="settings" />
           </button>
         </header>
-        <main id="main" tabIndex={-1} className={page === 'practice' ? 'main practice-main' : 'main'}>
+        <main id="main" ref={main} tabIndex={-1} className={page === 'practice' ? 'main practice-main' : 'main'}>
           {sync === 'error' && (
             <div className="error" role="alert">
               <p>שמירת ההתקדמות בענן נכשלה.</p>
@@ -1599,52 +1618,45 @@ function App({ uid, initial, logout }: {
               {notice}
             </p>
           )}
-          {page === 'home' && <Dashboard progress={progress} go={go} start={start} />}
-          {(page === 'gem' || page === 'vocab' || page === 'syn') && (
-            <Topic key={page} module={page} progress={progress} start={start} toggle={toggle} />
-          )}
-          {(page === 'custom' || page === 'cards' || page === 'test') && (
-            <Configurator key={page} mode={page} progress={progress} start={start} />
-          )}
-          {page === 'mistakes' && <Mistakes progress={progress} start={start} go={go} />}
-          {page === 'progress' && <Statistics progress={progress} />}
-          {page === 'settings' && <Settings progress={progress} change={commit} logout={logout} saving={sync !== 'saved'} />}
-          {page === 'practice' && session && (
-            <Practice
-              key={`${session.started}-${session.index}`}
-              session={session}
-              progress={progress}
-              answer={answer}
-              advance={advance}
-              reveal={() => {
-                const active = state.current.session
-                if (active && !active.finished && !active.result)
-                  writeSession({ ...active, revealed: !active.revealed })
-              }}
-              leave={() => go('home')}
-              toggle={toggle}
-            />
-          )}
+          <div className="page-content" key={page}>
+            {page === 'home' && <Dashboard progress={progress} go={go} start={start} />}
+            {(page === 'gem' || page === 'vocab' || page === 'syn') && (
+              <Topic key={page} module={page} progress={progress} start={start} toggle={toggle} />
+            )}
+            {(page === 'custom' || page === 'cards' || page === 'test') && (
+              <Configurator key={page} mode={page} progress={progress} start={start} />
+            )}
+            {page === 'mistakes' && <Mistakes progress={progress} start={start} go={go} />}
+            {page === 'progress' && <Statistics progress={progress} />}
+            {page === 'settings' && (
+              <Settings progress={progress} change={commit} logout={logout} saving={sync !== 'saved'} installOption={installOption} />
+            )}
+            {page === 'practice' && session && (
+              <Practice
+                key={`${session.started}-${session.index}`}
+                session={session}
+                progress={progress}
+                answer={answer}
+                advance={advance}
+                reveal={() => {
+                  const active = state.current.session
+                  if (active && !active.finished && !active.result)
+                    writeSession({ ...active, revealed: !active.revealed })
+                }}
+                leave={() => go('home')}
+                toggle={toggle}
+              />
+            )}
+          </div>
         </main>
       </div>
-      <nav className="bottom-nav" aria-label="ניווט לנייד">
-        {mobileNav.map((link) => (
-          <button
-            key={link.page}
-            aria-current={page === link.page ? 'page' : undefined}
-            className={page === link.page ? 'selected' : ''}
-            onClick={() => go(link.page)}
-          >
-            <Icon name={link.icon ?? link.page} size={22} />
-            <span>{link.text}</span>
-          </button>
-        ))}
-      </nav>
+      <AppNavigation mobile page={page} go={go} />
     </div>
   )
 }
 
 function AccountGate() {
+  const installOption = useInstallOption()
   const [user, setUser] = useState<User | null | undefined>(undefined)
   const [loaded, setLoaded] = useState<{
     uid: string
@@ -1726,7 +1738,7 @@ function AccountGate() {
   }
 
   if (user && loaded?.uid === user.uid && !loadFailed)
-    return <App key={user.uid} uid={user.uid} initial={loaded.progress} logout={() => void logout()} />
+    return <App key={user.uid} uid={user.uid} initial={loaded.progress} logout={() => void logout()} installOption={installOption} />
 
   return (
     <main className="account-gate">
@@ -1752,6 +1764,7 @@ function AccountGate() {
           </div>
         )}
         {loadFailed && <p className="error" role="alert">טעינת ההתקדמות מהענן נכשלה.</p>}
+        {installOption}
       </section>
     </main>
   )

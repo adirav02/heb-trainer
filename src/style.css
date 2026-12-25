@@ -1,4 +1,5 @@
 :root {
+  scrollbar-gutter: stable;
   font-family: Arial, 'Noto Sans Hebrew', sans-serif;
   color: #1c2035;
   background: #f7f8fc;
@@ -228,7 +229,7 @@ svg {
   color: var(--muted);
   border-radius: 10px;
 }
-.bottom-nav button.selected {
+.bottom-nav button[aria-current='page'] {
   color: var(--accent);
   font-weight: 700;
   background: var(--accent-soft);
@@ -669,11 +670,13 @@ svg {
 }
 .catalog {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin-top: 12px;
 }
 .entry {
   padding: 0 12px;
+  overflow-wrap: anywhere;
 }
 .entry summary {
   padding: 10px 0;
@@ -1118,15 +1121,15 @@ progress::-moz-progress-bar {
     font-size: 0.9rem;
   }
   .sidebar nav button:hover,
-  .sidebar nav button.selected,
+  .sidebar nav button[aria-current='page'],
   .theme-control:hover {
     color: var(--accent);
     background: var(--accent-soft);
   }
-  .sidebar nav button.selected {
+  .sidebar nav button[aria-current='page'] {
     font-weight: 700;
   }
-  .nav-divider {
+  .sidebar .nav-divider {
     margin-top: 12px;
   }
   .theme-control {
@@ -1531,7 +1534,11 @@ progress::-moz-progress-bar {
     scale: 0.98;
   }
 
-  :where(.hero, .intro, .question, .flash-stack, .feedback, .summary, .account-gate > .panel) {
+  .page-content {
+    animation: page-in 140ms ease-out;
+  }
+
+  :where(.question, .flash-stack, .feedback, .summary, .account-gate > .panel) {
     animation: content-in 220ms ease-out;
   }
 
@@ -1581,6 +1588,13 @@ progress::-moz-progress-bar {
   .topic-option:hover {
     background: var(--accent-soft);
     border-color: var(--accent);
+  }
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0.9;
+    translate: 0 3px;
   }
 }
 
