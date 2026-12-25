@@ -1632,3 +1632,18 @@ progress::-moz-progress-bar {
 .placement-tiles + p {
   margin-top: 10px;
 }
+
+@media (max-width: 600px) {
+  .placement-answers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: min(100%, 240px);
+    margin-inline: auto;
+  }
+
+  .placement-answers button {
+    aspect-ratio: 1;
+    justify-content: center;
+    text-align: center;
+    font-size: 1.25rem;
+  }
+}

@@ -205,7 +205,7 @@ export function LetterPlacement() {
         <section className="panel block" key={index}>
           <p className="muted">שאלה {index + 1}{endless ? ' · תרגול אינסופי' : ` מתוך ${round.length}`}</p>
           <h2>{active.question[0]}</h2>
-          <div className="answers">
+          <div className="answers placement-answers">
             {active.options.map((option) => (
               <button key={option} disabled={selected !== undefined}
                 className={selected === undefined ? undefined : option === active.question[1] ? 'correct' : option === selected ? 'incorrect' : undefined}
