@@ -1608,3 +1608,27 @@ progress::-moz-progress-bar {
     translate: 0 0;
   }
 }
+
+.placement-groups,
+.placement-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.placement-groups {
+  gap: 12px;
+}
+
+.placement-tiles > span {
+  display: grid;
+  place-items: center;
+  min-width: 34px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.placement-tiles + p {
+  margin-top: 10px;
+}

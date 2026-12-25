@@ -39,9 +39,10 @@ import {
   validateAnswer,
 } from './model'
 import type { Config, Format, Level, Mode, Module, Progress, Session, WordPool } from './model'
+import { LetterPlacement } from './letter-placement'
 import './style.css'
 
-type Page = 'home' | Module | 'cards' | 'mistakes' | 'progress' | 'settings' | 'custom' | 'test' | 'practice'
+type Page = 'placement' | 'home' | Module | 'cards' | 'mistakes' | 'progress' | 'settings' | 'custom' | 'test' | 'practice'
 const navigation: { page: Page; text: string; icon?: string }[] = [
   { page: 'home', text: 'בית' },
   { page: 'gem', text: moduleNames.gem },
@@ -51,6 +52,7 @@ const navigation: { page: Page; text: string; icon?: string }[] = [
   { page: 'mistakes', text: 'חזרה על טעויות' },
   { page: 'progress', text: 'ההתקדמות שלי' },
   { page: 'settings', text: 'הגדרות' },
+  { page: 'placement', text: 'מיקומי אותיות', icon: 'gem' },
 ]
 const mobileNav: typeof navigation = [
   navigation[0],
@@ -238,6 +240,14 @@ function Dashboard({
       </div>
       <Section title="נושאי לימוד">
         <div className="module-grid">
+          <button className="panel module-card" onClick={() => go('placement')}>
+            <div className="module-card-top">
+              <Badge name="gem" color="purple" />
+              <Icon name="chevron" size={19} />
+            </div>
+            <strong>מיקומי אותיות</strong>
+            <span>סדר הא״ב, אותיות בתוך מילים ואתגרי בחירה מרובה</span>
+          </button>
           {modules.map((module) => (
             <button key={module} className="panel module-card" onClick={() => go(module)}>
               <div className="module-card-top">
@@ -1619,6 +1629,7 @@ function App({ uid, initial, logout, installOption }: {
             </p>
           )}
           <div className="page-content" key={page}>
+            {page === 'placement' && <LetterPlacement />}
             {page === 'home' && <Dashboard progress={progress} go={go} start={start} />}
             {(page === 'gem' || page === 'vocab' || page === 'syn') && (
               <Topic key={page} module={page} progress={progress} start={start} toggle={toggle} />
