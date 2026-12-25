@@ -133,7 +133,7 @@ export type Item = {
   module: Module
   label: string
   level: Level
-  kind: 'letter' | 'position' | 'word' | 'vocab' | 'syn'
+  kind: 'letter' | 'position' | 'relative-position' | 'word' | 'vocab' | 'syn'
 }
 export type Question = {
   itemId: string
@@ -158,6 +158,7 @@ export type Config = {
   wordPool?: WordPool
   reverseCards?: boolean
   positionsOnly?: boolean
+  relativePositionsOnly?: boolean
 }
 export type Session = {
   config: Config
@@ -262,6 +263,7 @@ function isSession(value: unknown, catalog: ReadonlyMap<string, Item>): value is
     (config.examOnly !== undefined && typeof config.examOnly !== 'boolean') ||
     (config.reverseCards !== undefined && typeof config.reverseCards !== 'boolean') ||
     (config.positionsOnly !== undefined && typeof config.positionsOnly !== 'boolean') ||
+    (config.relativePositionsOnly !== undefined && typeof config.relativePositionsOnly !== 'boolean') ||
     ![0, 1, 2, 3].includes(Number(config.level)) ||
     !Number.isInteger(config.count) ||
     !natural(config.count) ||

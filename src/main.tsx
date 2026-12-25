@@ -258,13 +258,13 @@ function AlphabetReference({
 }) {
   const [selected, setSelected] = useState('א')
   const base = standardLetter(selected)
-  function practice(format: Format) {
+  function practice(format: Format, relative = false) {
     start({
       mode: format === 'cards' ? 'cards' : 'topic',
       modules: ['gem'],
       count: alphabet.length,
       format,
-      positionsOnly: true,
+      ...(relative ? { relativePositionsOnly: true } : { positionsOnly: true }),
     })
   }
   return (
@@ -281,6 +281,14 @@ function AlphabetReference({
           <button className="secondary" onClick={() => practice('cards')}>
             <Icon name="cards" size={18} />
             כרטיסיות מיקומים
+          </button>
+        </div>
+        <div className="action-row">
+          <button className="secondary" onClick={() => practice('choice', true)}>
+            מיקומים לפני ואחרי · בחירה
+          </button>
+          <button className="secondary" onClick={() => practice('recall', true)}>
+            מיקומים לפני ואחרי · הקלדה
           </button>
         </div>
         <p className="muted">המספר העליון הוא המיקום בא״ב. המספר התחתון הוא ערך הגימטרייה.</p>
@@ -708,7 +716,7 @@ function ItemList({ entries, progress }: { entries: typeof items; progress: Prog
         <li key={item.id}>
           <span>
             <strong>{item.label}</strong>
-            <small>{item.kind === 'position' ? 'סדר הא״ב' : moduleNames[item.module]}</small>
+            <small>{item.kind === 'relative-position' ? 'מיקומים לפני ואחרי' : item.kind === 'position' ? 'סדר הא״ב' : moduleNames[item.module]}</small>
           </span>
           <span className="pill">
             {progress.items[item.id]?.marked ? 'סומן לחזרה' : mastery(progress.items[item.id])}
@@ -1148,11 +1156,13 @@ function Practice({
           {session.finished ? 'לדף הבית' : 'הפסקה'}
         </button>
         <span>
-          {session.config.positionsOnly
-            ? 'סדר הא״ב'
-            : session.config.examOnly
-              ? (testMode ? 'מבחן מילים · מילון מבחן העברית' : 'מבחן העברית')
-              : modeNames[session.config.mode]}
+          {session.config.relativePositionsOnly
+            ? 'מיקומים לפני ואחרי'
+            : session.config.positionsOnly
+              ? 'סדר הא״ב'
+              : session.config.examOnly
+                ? (testMode ? 'מבחן מילים · מילון מבחן העברית' : 'מבחן העברית')
+                : modeNames[session.config.mode]}
         </span>
         {session.deadline && !session.finished && (
           <strong className={remaining < 10_000 ? 'timer urgent' : 'timer'}>
@@ -1205,9 +1215,11 @@ function Practice({
           <div className="panel block question">
             <div className="question-tools">
               <span className="pill">
-                {question.itemId.startsWith('position:')
-                  ? 'סדר הא״ב'
-                  : moduleNames[catalog.get(question.itemId)!.module]}
+                {question.itemId.startsWith('relative-position:')
+                  ? 'מיקומים לפני ואחרי'
+                  : question.itemId.startsWith('position:')
+                    ? 'סדר הא״ב'
+                    : moduleNames[catalog.get(question.itemId)!.module]}
               </span>
               <button
                 className="icon-button"

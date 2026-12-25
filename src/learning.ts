@@ -51,6 +51,13 @@ export const items: Item[] = [
     level: 1,
     kind: 'position',
   })),
+  ...alphabet.map((label): Item => ({
+    id: `relative-position:${label}`,
+    module: 'gem',
+    label,
+    level: 1,
+    kind: 'relative-position',
+  })),
   ...gemWords.map((label): Item => ({
     id: `word:${label}`,
     module: 'gem',
@@ -161,6 +168,36 @@ function positionQuestion(item: Item, format: Format): Question {
         ? options(correct, reverse ? nearby : nearby.map((letter) => String(alphabetPositions[letter])))
         : [],
     explanation: `המיקום של ${label} בא״ב הוא ${position}. ${sequence}`,
+  }
+}
+
+function relativePositionQuestion(item: Item, format: Format): Question {
+  const anchor = alphabetPositions[item.label] - 1
+  const offsets = [-5, -4, -3, -2, -1, 1, 2, 3, 4, 5].filter(
+    (offset) => anchor + offset >= 0 && anchor + offset < alphabet.length,
+  )
+  const offset = offsets[Math.floor(Math.random() * offsets.length)]
+  const target = anchor + offset
+  const correct = alphabet[target]
+  const distance = Math.abs(offset)
+  const direction = offset > 0 ? 'אחרי' : 'לפני'
+  const sequence = Array.from(
+    { length: distance + 1 },
+    (_, step) => alphabet[anchor + step * Math.sign(offset)],
+  ).join(' · ')
+  return {
+    itemId: item.id,
+    format,
+    title: item.label,
+    prompt: `איזו אות נמצאת ${distance === 1 ? 'מקום אחד' : `${distance} מקומות`} ${direction} האות הזאת בא״ב?`,
+    correct,
+    accepted: [correct],
+    options: format === 'choice'
+      ? options(correct, alphabet.slice(Math.max(0, target - 4), target + 5).filter(
+          (letter) => letter !== item.label,
+        ))
+      : [],
+    explanation: `מיקום האות ${item.label} הוא ${anchor + 1}, ומיקום האות ${correct} הוא ${target + 1}. ${sequence}`,
   }
 }
 
@@ -329,6 +366,7 @@ function synonymQuestion(item: Item, format: Format, group?: Item[]): Question {
 export function makeQuestion(item: Item, format: Format, group?: Item[]): Question {
   const supported = format === 'match' && item.module !== 'syn' ? 'choice' : format
   if (item.kind === 'position') return positionQuestion(item, supported)
+  if (item.kind === 'relative-position') return relativePositionQuestion(item, supported)
   if (item.module === 'gem') return gemQuestion(item, supported)
   if (item.module === 'vocab') return vocabularyQuestion(item, supported)
   return synonymQuestion(item, supported, group)
@@ -340,9 +378,11 @@ export function eligibleItems(config: Config, progress: Progress, now = Date.now
     (item) =>
       config.modules.includes(item.module) &&
       (!config.level || item.level === config.level) &&
-      (config.positionsOnly
-        ? item.kind === 'position'
-        : config.mode === 'mistakes' || item.kind !== 'position') &&
+      (config.relativePositionsOnly
+        ? item.kind === 'relative-position'
+        : config.positionsOnly
+          ? item.kind === 'position'
+          : config.mode === 'mistakes' || (item.kind !== 'position' && item.kind !== 'relative-position')) &&
       (!config.examOnly || (item.kind === 'vocab' && examWords.has(item.label))) &&
       (!config.wordPool ||
         ((item.kind === 'vocab' || item.kind === 'syn') &&
