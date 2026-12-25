@@ -80,6 +80,22 @@ const relativePositions: Question[] = alphabet.map((letter, index) => {
   ]
 })
 
+const distanceQuestions: Question[] = alphabet.flatMap((letter, index) =>
+  [-1, 1].flatMap((direction) =>
+    [1, 2, 3, 4, 5].flatMap((steps): Question[] => {
+      const target = index + direction * steps
+      if (target < 0 || target >= alphabet.length) return []
+      const path = Array.from({ length: steps }, (_, step) => alphabet[index + direction * (step + 1)])
+      return [[
+        `איזו אות נמצאת במרחק ${steps} ${direction === 1 ? 'אחרי' : 'לפני'} ${letter}׳ בא״ב?`,
+        alphabet[target],
+        nearbyOptions(alphabet, target),
+        `מתחילים ב־${letter}׳, וכל צעד מוביל לאות הבאה בכיוון שנבחר: ${path.join('־')}.`,
+      ]]
+    }),
+  ),
+)
+
 const practiceOptions: { label: string; questions: Question[] }[] = [
   { label: 'מיקומים בא״ב', questions: letterToPosition.map((question, index) => index % 2 ? positionToLetter[index] : question) },
   { label: 'מאות למספר', questions: letterToPosition },
@@ -99,18 +115,25 @@ function shuffle<T>(values: T[]) {
   return result
 }
 
+function withOptions(question: Question) {
+  return { question, options: shuffle([question[1], ...question[2]]) }
+}
+
+function nextDistanceQuestion(previous?: Question) {
+  const candidates = distanceQuestions.filter((question) => question !== previous)
+  return withOptions(candidates[Math.floor(Math.random() * candidates.length)])
+}
+
 export function LetterPlacement() {
-  const [round, setRound] = useState<{ question: Question; options: string[] }[]>([])
+  const [endless, setEndless] = useState<ReturnType<typeof withOptions>>()
+  const [round, setRound] = useState<ReturnType<typeof withOptions>[]>([])
   const [index, setIndex] = useState(0)
   const [selected, setSelected] = useState<string>()
   const [missed, setMissed] = useState<Question[]>([])
-  const active = round[index]
+  const active = endless ?? round[index]
 
   function start(questions: Question[]) {
-    setRound(questions.map((question) => ({
-      question,
-      options: shuffle([question[1], ...question[2]]),
-    })))
+    setRound(questions.map(withOptions))
     setIndex(0)
     setSelected(undefined)
     setMissed([])
@@ -122,12 +145,17 @@ export function LetterPlacement() {
         <h1 tabIndex={-1}>מיקומי אותיות</h1>
         <p>סדר הא״ב, מיקום בתוך מילה והוראות שמשלבות ביניהם.</p>
       </div>
-      {!round.length ? (
+      {!round.length && !endless ? (
         <>
           <section className="panel block">
             <h2>בחירה מרובה</h2>
             <div className="action-row">
               <button className="primary" onClick={() => start(mixed)}>אתגר מדורג · 15 שאלות</button>
+              <button className="secondary" onClick={() => {
+                setIndex(0)
+                setSelected(undefined)
+                setEndless(nextDistanceQuestion())
+              }}>מרחקים בא״ב · תרגול אינסופי</button>
               {practiceOptions.map(({ label, questions }) => (
                 <button key={label} className="secondary" onClick={() => start(shuffle(questions))}>
                   {label} · {questions.length} שאלות
@@ -175,7 +203,7 @@ export function LetterPlacement() {
         </>
       ) : active ? (
         <section className="panel block" key={index}>
-          <p className="muted">שאלה {index + 1} מתוך {round.length}</p>
+          <p className="muted">שאלה {index + 1}{endless ? ' · תרגול אינסופי' : ` מתוך ${round.length}`}</p>
           <h2>{active.question[0]}</h2>
           <div className="answers">
             {active.options.map((option) => (
@@ -183,7 +211,7 @@ export function LetterPlacement() {
                 className={selected === undefined ? undefined : option === active.question[1] ? 'correct' : option === selected ? 'incorrect' : undefined}
                 onClick={() => {
                   setSelected(option)
-                  if (option !== active.question[1]) setMissed([...missed, active.question])
+                  if (!endless && option !== active.question[1]) setMissed([...missed, active.question])
                 }}>
                 {option}
               </button>
@@ -198,9 +226,13 @@ export function LetterPlacement() {
           <div className="action-row">
             {selected !== undefined && <button className="primary" onClick={() => {
               setSelected(undefined)
+              if (endless) setEndless(nextDistanceQuestion(endless.question))
               setIndex(index + 1)
-            }}>{index + 1 === round.length ? 'לתוצאות' : 'לשאלה הבאה'}</button>}
-            <button className="secondary" onClick={() => setRound([])}>חזרה לפרק</button>
+            }}>{!endless && index + 1 === round.length ? 'לתוצאות' : 'לשאלה הבאה'}</button>}
+            <button className="secondary" onClick={() => {
+              setEndless(undefined)
+              setRound([])
+            }}>חזרה לפרק</button>
           </div>
         </section>
       ) : (
