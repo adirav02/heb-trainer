@@ -21,14 +21,72 @@ const mixed: Question[] = [
   ['כמה אותיות נמצאות בא״ב בין הראשונה לאחרונה במילה ״כיוון״?', '2', ['1', '3', '4'], 'כ׳ במקום 11 ון׳ היא נ׳ במקום 14. ביניהן ל׳ ומ׳.'],
 ]
 
-const positions: Question[] = alphabet.map((letter, index) => {
-  const start = Math.min(Math.max(index - 1, 0), alphabet.length - 4)
-  const nearby = alphabet.slice(start, start + 4).filter((candidate) => candidate !== letter)
-  const explanation = `${letter}׳ נמצאת במקום ${index + 1} בא״ב. ערך הגימטרייה שלה הוא ${letters[letter]}.`
-  return index % 2
-    ? [`איזו אות נמצאת במקום ${index + 1} בא״ב?`, letter, nearby, explanation]
-    : [`מה המיקום של ${letter}׳ בא״ב?`, String(index + 1), nearby.map((candidate) => String(alphabet.indexOf(candidate) + 1)), explanation]
+function nearbyOptions<T>(values: T[], index: number) {
+  const start = Math.min(Math.max(index - 1, 0), values.length - 4)
+  return values.slice(start, start + 4).filter((value) => value !== values[index])
+}
+
+const numbers = alphabet.map((_, index) => String(index + 1))
+const letterToPosition: Question[] = alphabet.map((letter, index) => [
+  `מה המיקום של ${letter}׳ בא״ב?`,
+  numbers[index],
+  nearbyOptions(numbers, index),
+  `${letter}׳ היא האות במקום ${index + 1} בא״ב. ערך הגימטרייה שלה הוא ${letters[letter]}.`,
+])
+const positionToLetter: Question[] = alphabet.map((letter, index) => [
+  `איזו אות נמצאת במקום ${index + 1} בא״ב?`,
+  letter,
+  nearbyOptions(alphabet, index),
+  `בספירה מא׳, האות במקום ${index + 1} היא ${letter}׳.`,
+])
+
+const wordPositions: Question[] = [
+  'מחשבון', 'ספרייה', 'חלומות', 'מקלדת', 'מחברת', 'שולחן',
+  'מגדלור', 'משחקים', 'עיפרון', 'צוללת', 'רכבת', 'טלסקופ',
+].flatMap((word, wordIndex): Question[] => {
+  const characters = [...word]
+  const options = [...new Set(characters)]
+  const fromStart = 1 + wordIndex % (characters.length - 1)
+  const fromEnd = 1 + (wordIndex + 2) % (characters.length - 1)
+  const startAnswer = characters[fromStart - 1]
+  const endAnswer = characters[characters.length - fromEnd]
+  return [
+    [
+      `איזו אות נמצאת במקום ${fromStart} מתחילת ״${word}״?`,
+      startAnswer,
+      options.filter((letter) => letter !== startAnswer).slice(0, 3),
+      `מתחילת המילה סופרים ${characters.slice(0, fromStart).join('־')}.`,
+    ],
+    [
+      `איזו אות נמצאת במקום ${fromEnd} מסוף ״${word}״?`,
+      endAnswer,
+      options.filter((letter) => letter !== endAnswer).slice(0, 3),
+      `מסוף המילה סופרים ${characters.slice(-fromEnd).reverse().join('־')}.`,
+    ],
+  ]
 })
+
+const relativePositions: Question[] = alphabet.map((letter, index) => {
+  const steps = index % 3 + 1
+  const forward = index < steps || (index % 2 === 0 && index + steps < alphabet.length)
+  const direction = forward ? 1 : -1
+  const target = index + direction * steps
+  const path = Array.from({ length: steps }, (_, step) => alphabet[index + direction * (step + 1)])
+  return [
+    `איזו אות נמצאת ${steps === 1 ? 'צעד אחד' : `${steps} צעדים`} ${direction === 1 ? 'אחרי' : 'לפני'} ${letter}׳ בא״ב?`,
+    alphabet[target],
+    nearbyOptions(alphabet, target),
+    `מתחילים ב־${letter}׳ ועוברים דרך ${path.join('־')}.`,
+  ]
+})
+
+const practiceOptions: { label: string; questions: Question[] }[] = [
+  { label: 'מיקומים בא״ב', questions: letterToPosition.map((question, index) => index % 2 ? positionToLetter[index] : question) },
+  { label: 'מאות למספר', questions: letterToPosition },
+  { label: 'ממספר לאות', questions: positionToLetter },
+  { label: 'לפני ואחרי בא״ב', questions: relativePositions },
+  { label: 'מיקום במילה מההתחלה ומהסוף', questions: wordPositions },
+]
 
 function shuffle<T>(values: T[]) {
   const result = [...values]
@@ -70,7 +128,11 @@ export function LetterPlacement() {
             <h2>בחירה מרובה</h2>
             <div className="action-row">
               <button className="primary" onClick={() => start(mixed)}>אתגר מדורג · 15 שאלות</button>
-              <button className="secondary" onClick={() => start(shuffle(positions))}>מיקומים בא״ב · 22 שאלות</button>
+              {practiceOptions.map(({ label, questions }) => (
+                <button key={label} className="secondary" onClick={() => start(shuffle(questions))}>
+                  {label} · {questions.length} שאלות
+                </button>
+              ))}
             </div>
           </section>
           <section className="section">
